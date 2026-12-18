@@ -1,0 +1,37 @@
+--- a/columnar/src/value.rs
++++ b/columnar/src/value.rs
+@@ -45,7 +45,7 @@ impl NumericalValue {
+                 if val <= i64::MAX as u64 {
+                     NumericalValue::I64(val as i64)
+                 } else {
+-                    NumericalValue::U64(val)
++                    NumericalValue::F64(val as f64)
+                 }
+             }
+             NumericalValue::I64(val) => NumericalValue::I64(val),
+--- a/src/core/json_utils.rs
++++ b/src/core/json_utils.rs
+@@ -176,22 +176,7 @@ pub(crate) fn index_json_value<'a, V: Value<'a>>(
+                     ctx.path_to_unordered_id
+                         .get_or_allocate_unordered_id(json_path_writer.as_str()),
+                 );
+-                // Normalize here is important.
+-                // In the inverted index, we coerce all numerical values to their canonical
+-                // representation.
+-                //
+-                // (We do the same thing on the query side)
+-                match NumericalValue::F64(val).normalize() {
+-                    NumericalValue::I64(val_i64) => {
+-                        term_buffer.append_type_and_fast_value::<i64>(val_i64);
+-                    }
+-                    NumericalValue::U64(val_u64) => {
+-                        term_buffer.append_type_and_fast_value::<u64>(val_u64);
+-                    }
+-                    NumericalValue::F64(val_f64) => {
+-                        term_buffer.append_type_and_fast_value::<f64>(val_f64);
+-                    }
+-                }
++                term_buffer.append_type_and_fast_value(val);
+                 postings_writer.subscribe(doc, 0u32, term_buffer, ctx);
+             }
+             ReferenceValueLeaf::Bool(val) => {

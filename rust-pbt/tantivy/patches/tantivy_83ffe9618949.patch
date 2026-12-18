@@ -1,0 +1,117 @@
+--- a/src/aggregation/agg_data.rs
++++ b/src/aggregation/agg_data.rs
+@@ -653,12 +653,8 @@ fn build_multi_terms_nodes(
+         // columns before injecting the fallback, so a value in another type-specific collector is
+         // not mistaken for a missing field and a genuinely missing document is not counted once
+         // per type.
+-        let missing_accessor = prepare_multi_terms_missing(
+-            &columns,
+-            str_dict_column.as_ref(),
+-            field_def.missing.as_ref(),
+-            field_name,
+-        )?;
++        let missing_accessor =
++            prepare_multi_terms_missing(&columns, field_def.missing.as_ref(), field_name)?;
+ 
+         let mut typed_accessors = Vec::with_capacity(columns.len());
+         for (column_idx, (column, column_type)) in columns.into_iter().enumerate() {
+@@ -721,7 +717,6 @@ fn build_multi_terms_nodes(
+ 
+ fn prepare_multi_terms_missing(
+     columns: &[(Column<u64>, ColumnType)],
+-    str_dict_column: Option<&StrColumn>,
+     missing: Option<&Key>,
+     field_name: &str,
+ ) -> crate::Result<Option<(usize, MultiTermsMissingAccessor)>> {
+@@ -764,20 +759,12 @@ fn prepare_multi_terms_missing(
+ 
+     let (column, column_type) = &columns[column_idx];
+     if !matches!(missing, Key::Str(_)) && *column_type != ColumnType::Str {
+-        // Validate the same lenient numeric coercions as a terms aggregation.
++        // Validate the same lenient numeric coercions as a terms aggregation. The converted value
++        // is deliberately ignored: multi_terms uses a collision-free sentinel and resolves it
++        // back to the request's original missing key.
+         get_missing_val_as_u64_lenient(*column_type, column.max_value(), missing, field_name)?;
+     }
+ 
+-    // Reuse an existing term ordinal so real and missing values enter the same bucket before the
+-    // segment-level cutoff. Non-string columns and missing terms absent from the dictionary keep
+-    // using a collision-free sentinel.
+-    let existing_term_ord = match (missing, *column_type, str_dict_column) {
+-        (Key::Str(missing_str), ColumnType::Str, Some(str_dict_column)) => str_dict_column
+-            .dictionary()
+-            .term_ord(missing_str.as_bytes())?,
+-        _ => None,
+-    };
+-
+     // A full physical column means every document has a value for this logical field, so no typed
+     // collector branch can ever emit the configured missing value.
+     if columns
+@@ -798,7 +785,7 @@ fn prepare_multi_terms_missing(
+         MultiTermsMissingAccessor {
+             all_columns,
+             key: missing.clone(),
+-            missing_value: existing_term_ord.unwrap_or_else(|| find_missing_sentinel(column)),
++            missing_value: find_missing_sentinel(column),
+         },
+     )))
+ }
+--- a/src/aggregation/bucket/multi_terms/mod.rs
++++ b/src/aggregation/bucket/multi_terms/mod.rs
+@@ -133,8 +133,7 @@ pub struct MultiTermsMissingAccessor {
+     pub all_columns: Arc<[Column<u64>]>,
+     /// The user-configured fallback key, used to resolve synthetic missing values.
+     pub key: Key,
+-    /// Raw value injected for missing documents. This reuses an existing string term ordinal when
+-    /// available and otherwise uses a collision-free sentinel.
++    /// Collision-free value injected for missing documents.
+     pub missing_value: u64,
+ }
+ 
+@@ -207,7 +206,7 @@ impl AggregationMapKey for MultiTermsKey {
+     }
+ }
+ 
+-/// Returns the raw value to inject for missing documents while decoding this physical column.
++/// Returns the missing sentinel that can safely be injected while decoding this physical column.
+ /// Mixed-type fields require a later union-of-columns existence check instead.
+ #[inline]
+ fn block_missing_value(missing: Option<&MultiTermsMissingAccessor>) -> Option<u64> {
+@@ -413,7 +412,7 @@ fn validate_multi_terms(
+     Ok(())
+ }
+ 
+-/// Returns the configured missing encoding if `doc_id` is absent from every physical column for
++/// Returns the configured missing sentinel if `doc_id` is absent from every physical column for
+ /// this requested field. `None` means this typed collector branch must drop the document.
+ #[inline]
+ fn missing_value_for_doc(
+@@ -882,7 +881,7 @@ where
+ /// Per-field bit layout within a packed `u64` key.
+ ///
+ /// Field 0 occupies the highest bits, so numeric packed-key order is the same as lexicographic raw
+-/// value order. Values are offset by `min_value`; an injectable missing value is part of that
++/// value order. Values are offset by `min_value`; an injectable missing sentinel is part of that
+ /// ordinary value range.
+ #[derive(Clone, Copy, Debug)]
+ struct FieldPack {
+@@ -895,7 +894,7 @@ struct FieldPack {
+ /// Computes a packed-`u64` layout regardless of column cardinality.
+ ///
+ /// `None` means that the lossless encoded key needs more than 64 bits. Optional and multivalued
+-/// columns remain eligible, and a reachable missing encoding is included in its field's range.
++/// columns remain eligible, and a reachable missing sentinel is included in its field's range.
+ fn compute_packed_u64_layout(
+     fields: &[MultiTermsFieldAccessor],
+     missing_accessors: &[Option<MultiTermsMissingAccessor>],
+@@ -1123,9 +1122,7 @@ fn resolve_bucket_keys<P: MultiTermsPacking, B>(
+     Ok(keys)
+ }
+ 
+-/// Resolve one raw fast-field value, recognizing the configured missing encoding first.
+-///
+-/// When the encoding reuses a string term ordinal, both paths resolve identically by construction.
++/// Resolve one raw fast-field value, recognizing the collision-free missing sentinel first.
+ fn resolve_key_value(
+     value: u64,
+     field_acc: &MultiTermsFieldAccessor,

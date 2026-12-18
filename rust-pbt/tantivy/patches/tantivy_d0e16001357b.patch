@@ -1,0 +1,48 @@
+--- a/src/query/all_query.rs
++++ b/src/query/all_query.rs
+@@ -23,11 +23,7 @@ pub struct AllWeight;
+ impl Weight for AllWeight {
+     fn scorer(&self, reader: &SegmentReader, boost: Score) -> crate::Result<Box<dyn Scorer>> {
+         let all_scorer = AllScorer::new(reader.max_doc());
+-        if boost != 1.0 {
+-            Ok(Box::new(BoostScorer::new(all_scorer, boost)))
+-        } else {
+-            Ok(Box::new(all_scorer))
+-        }
++        Ok(Box::new(BoostScorer::new(all_scorer, boost)))
+     }
+ 
+     fn explain(&self, reader: &SegmentReader, doc: DocId) -> crate::Result<Explanation> {
+--- a/src/query/boolean_query/boolean_weight.rs
++++ b/src/query/boolean_query/boolean_weight.rs
+@@ -360,18 +360,18 @@ impl<TScoreCombiner: ScoreCombiner> BooleanWeight<TScoreCombiner> {
+             return Ok(SpecializedScorer::empty());
+         }
+ 
+-        let effective_minimum_number_should_match = self
++        let minimum_number_should_match = self
+             .minimum_number_should_match
+             .saturating_sub(should_special_scorer_counts.num_all_scorers);
+ 
+         let should_scorers: ShouldScorersCombinationMethod = {
+             let num_of_should_scorers = should_scorers.len();
+-            if effective_minimum_number_should_match > num_of_should_scorers {
++            if minimum_number_should_match > num_of_should_scorers {
+                 // We don't have enough scorers to satisfy the minimum number of should matches.
+                 // The request will match no documents.
+                 return Ok(SpecializedScorer::empty());
+             }
+-            match effective_minimum_number_should_match {
++            match minimum_number_should_match {
+                 0 if num_of_should_scorers == 0 => ShouldScorersCombinationMethod::Ignored,
+                 0 => ShouldScorersCombinationMethod::Optional(scorer_union(
+                     should_scorers,
+@@ -393,7 +393,7 @@ impl<TScoreCombiner: ScoreCombiner> BooleanWeight<TScoreCombiner> {
+                     scorer_disjunction(
+                         should_scorers,
+                         score_combiner_fn(),
+-                        effective_minimum_number_should_match,
++                        self.minimum_number_should_match,
+                     ),
+                 )),
+             }

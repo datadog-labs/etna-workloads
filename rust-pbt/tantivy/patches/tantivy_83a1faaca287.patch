@@ -1,0 +1,127 @@
+--- a/src/aggregation/bucket/multi_terms/mod.rs
++++ b/src/aggregation/bucket/multi_terms/mod.rs
+@@ -216,8 +216,8 @@ fn block_missing_value(missing: Option<&MultiTermsMissingAccessor>) -> Option<u6
+         .map(|missing| missing.missing_value)
+ }
+ 
+-/// Fetches one field into the shared block accessor with missing values in document order,
+-/// keeping values from different fields aligned by document.
++/// Fetches one field into the shared block accessor and forwards safe missing handling. Ordering
++/// is requested only by multi-terms, which needs values from different fields aligned by document.
+ /// Returns whether decoding produced exactly one aligned value per document.
+ #[inline]
+ fn fetch_field_block(
+--- a/src/aggregation/bucket/term_agg/mod.rs
++++ b/src/aggregation/bucket/term_agg/mod.rs
+@@ -1065,7 +1065,7 @@ impl<TermMap: TermAggregationMap, B: SubAggBuffer> SegmentAggregationCollector
+                 docs,
+                 &mut *req_data.accessor,
+                 req_data.missing_value_for_accessor,
+-                self.sub_agg.is_some(),
++                false,
+             );
+ 
+         if let Some(sub_agg) = &mut self.sub_agg {
+--- a/src/aggregation/buffered_sub_aggs.rs
++++ b/src/aggregation/buffered_sub_aggs.rs
+@@ -22,13 +22,6 @@ use crate::DocId;
+ /// TODO: consider using a more advanced data structure for high cardinality
+ /// aggregations.
+ /// What this datastructure does in general is to group docs by bucket id.
+-///
+-/// Submissions can accumulate across parent collection calls. Both backends preserve
+-/// submission order for each bucket without sorting or deduplicating, so callers must
+-/// supply strictly increasing document IDs per bucket, as required by
+-/// [`SegmentAggregationCollector`]. Otherwise a flush can pass unordered or duplicate
+-/// document IDs to a child collector even when each parent call contained sorted,
+-/// duplicate-free input.
+ #[derive(Debug)]
+ pub(crate) struct BufferedSubAggs<B: SubAggBuffer> {
+     buffer: B,
+--- a/src/aggregation/segment_agg_result.rs
++++ b/src/aggregation/segment_agg_result.rs
+@@ -23,19 +23,6 @@ impl BucketIdProvider {
+ }
+ 
+ /// A SegmentAggregationCollector is used to collect aggregation results.
+-///
+-/// # Document ordering
+-///
+-/// For each bucket, submitted document IDs must be strictly increasing across all
+-/// calls to [`Self::collect`] and [`Self::collect_multiple`]. A document may be
+-/// submitted to different buckets, but only once to any given bucket. Submissions
+-/// to different buckets do not need to be ordered relative to each other.
+-///
+-/// Bucket collectors may buffer submissions across calls and combine them into
+-/// one child collector call without sorting or deduplicating. Downstream value
+-/// loading requires ascending, duplicate-free document IDs for contiguous-range
+-/// decoding and ordered missing-value handling. Ordering only within each call
+-/// is therefore insufficient.
+ pub trait SegmentAggregationCollector: Debug {
+     fn add_intermediate_aggregation_result(
+         &mut self,
+@@ -46,9 +33,8 @@ pub trait SegmentAggregationCollector: Debug {
+ 
+     /// Collect docs for one bucket.
+     ///
+-    /// `docs` must be strictly increasing. Its first document ID, if any, must be
+-    /// greater than every document ID previously submitted to `parent_bucket_id`
+-    /// through either collection method. See the trait's document ordering contract.
++    /// `docs` must be sorted ascending without duplicates. There is no ordering or
++    /// uniqueness guarantee between separate calls.
+     ///
+     /// The caller must call `prepare_max_bucket` for at least `parent_bucket_id`
+     /// before collecting.
+@@ -63,11 +49,13 @@ pub trait SegmentAggregationCollector: Debug {
+     /// Minimizes dynamic dispatch overhead when collecting many buckets.
+     ///
+     /// `bucket_ids` and `docs` must have equal lengths; each aligned pair is one
+-    /// submission. For each bucket ID, document IDs must be strictly increasing
+-    /// in submission order, including across nonconsecutive runs and previous
+-    /// calls to either collection method. A document may appear for different
+-    /// buckets; no ordering is required between different buckets. See the trait's
+-    /// document ordering contract.
++    /// submission. Within each consecutive run of the same bucket ID, doc IDs
++    /// must be sorted ascending. No `(bucket_id, doc_id)` pair may occur more than
++    /// once in the call, including across separate runs. A doc ID may appear for
++    /// different buckets.
++    ///
++    /// No ordering is required between runs. There is no ordering or uniqueness
++    /// guarantee between separate calls to either collection method.
+     ///
+     /// The caller must call `prepare_max_bucket` for at least the largest submitted
+     /// bucket ID before collecting.
+--- a/src/aggregation/value_source/block_accessor.rs
++++ b/src/aggregation/value_source/block_accessor.rs
+@@ -148,25 +148,12 @@ impl ColumnBlockAccessor {
+             return;
+         }
+ 
+-        // Merge backwards so each present value moves at most once, without overwriting
+-        // unread values. Both document runs are already sorted.
+-        let mut remaining_values = self.docid_cache.len();
+-        let mut remaining_missing = self.missing_docids_cache.len();
+-        let len = remaining_values + remaining_missing;
+-        self.docid_cache.resize(len, 0);
+-        self.val_cache.resize(len, missing);
+-        while remaining_missing > 0 {
+-            let doc = self.missing_docids_cache[remaining_missing - 1];
+-            let target = remaining_values + remaining_missing - 1;
+-            if remaining_values > 0 && self.docid_cache[remaining_values - 1] > doc {
+-                remaining_values -= 1;
+-                self.docid_cache[target] = self.docid_cache[remaining_values];
+-                self.val_cache[target] = self.val_cache[remaining_values];
+-            } else {
+-                remaining_missing -= 1;
+-                self.docid_cache[target] = doc;
+-                self.val_cache[target] = missing;
+-            }
++        for &doc in &self.missing_docids_cache {
++            let pos = self.docid_cache.partition_point(|&hit| hit < doc);
++            // TODO insert by back to avoid shifting the same elements
++            // self.missing_docids_cache.len() times
++            self.docid_cache.insert(pos, doc);
++            self.val_cache.insert(pos, missing);
+         }
+     }
+ 

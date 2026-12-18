@@ -1,0 +1,86 @@
+--- a/src/query/const_score_query.rs
++++ b/src/query/const_score_query.rs
+@@ -5,12 +5,10 @@ use crate::query::{EnableScoring, Explanation, Query, Scorer, Weight};
+ use crate::{DocId, DocSet, Score, SegmentReader, TantivyError, Term};
+ 
+ /// `ConstScoreQuery` is a wrapper over a query to provide a constant score.
+-/// The wrapped query is evaluated with scoring disabled and only determines which documents
+-/// match, avoiding unnecessary score computation.
++/// It can avoid unnecessary score computation on the wrapped query.
+ ///
+ /// The document set matched by the `ConstScoreQuery` is strictly the same as the underlying query.
+-/// The configured score is used for each document. Score explanations only report this constant
+-/// score and omit scoring details from the wrapped query.
++/// The configured score is used for each document.
+ pub struct ConstScoreQuery {
+     query: Box<dyn Query>,
+     score: Score,
+@@ -40,9 +38,8 @@ impl fmt::Debug for ConstScoreQuery {
+ 
+ impl Query for ConstScoreQuery {
+     fn weight(&self, enable_scoring: EnableScoring<'_>) -> crate::Result<Box<dyn Weight>> {
+-        let scoring_enabled = enable_scoring.is_scoring_enabled();
+-        let inner_weight = self.query.weight(enable_scoring.scoring_disabled())?;
+-        Ok(if scoring_enabled {
++        let inner_weight = self.query.weight(enable_scoring)?;
++        Ok(if enable_scoring.is_scoring_enabled() {
+             Box::new(ConstWeight::new(inner_weight, self.score))
+         } else {
+             inner_weight
+@@ -73,14 +70,15 @@ impl Weight for ConstWeight {
+ 
+     fn explain(&self, reader: &SegmentReader, doc: u32) -> crate::Result<Explanation> {
+         let mut scorer = self.scorer(reader, 1.0)?;
+-        if scorer.doc() > doc || scorer.seek(doc) != doc {
++        if scorer.seek(doc) != doc {
+             return Err(TantivyError::InvalidArgument(format!(
+                 "Document #({doc}) does not match"
+             )));
+         }
+-        // The child query only determines whether the document matches. Its score does not
+-        // contribute to the constant score and is intentionally omitted from the explanation.
+-        Ok(Explanation::new("Const", self.score))
++        let mut explanation = Explanation::new("Const", self.score);
++        let underlying_explanation = self.weight.explain(reader, doc)?;
++        explanation.add_detail(underlying_explanation);
++        Ok(explanation)
+     }
+ 
+     fn count(&self, reader: &SegmentReader) -> crate::Result<u32> {
+--- a/src/query/more_like_this/query.rs
++++ b/src/query/more_like_this/query.rs
+@@ -45,10 +45,13 @@ impl MoreLikeThisQuery {
+ 
+ impl Query for MoreLikeThisQuery {
+     fn weight(&self, enable_scoring: EnableScoring<'_>) -> crate::Result<Box<dyn Weight>> {
+-        let searcher = enable_scoring.searcher().ok_or_else(|| {
+-            let err = "MoreLikeThisQuery requires a searcher.".to_string();
+-            crate::TantivyError::InvalidArgument(err)
+-        })?;
++        let searcher = match enable_scoring {
++            EnableScoring::Enabled { searcher, .. } => searcher,
++            EnableScoring::Disabled { .. } => {
++                let err = "MoreLikeThisQuery requires to enable scoring.".to_string();
++                return Err(crate::TantivyError::InvalidArgument(err));
++            }
++        };
+         match &self.target {
+             TargetDocument::DocumentAddress(doc_address) => self
+                 .mlt
+--- a/src/query/query.rs
++++ b/src/query/query.rs
+@@ -89,14 +89,6 @@ impl<'a> EnableScoring<'a> {
+     pub fn is_scoring_enabled(&self) -> bool {
+         matches!(self, EnableScoring::Enabled { .. })
+     }
+-
+-    /// Returns an equivalent context with scoring disabled.
+-    pub(crate) fn scoring_disabled(self) -> Self {
+-        match self {
+-            EnableScoring::Enabled { searcher, .. } => Self::disabled_from_searcher(searcher),
+-            disabled @ EnableScoring::Disabled { .. } => disabled,
+-        }
+-    }
+ }
+ 
+ /// The `Query` trait defines a set of documents and a scoring method

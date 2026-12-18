@@ -1,0 +1,68 @@
+--- a/columnar/src/columnar/writer/mod.rs
++++ b/columnar/src/columnar/writer/mod.rs
+@@ -10,7 +10,6 @@ use std::net::Ipv6Addr;
+ use column_operation::ColumnOperation;
+ pub(crate) use column_writers::CompatibleNumericalTypes;
+ use common::CountingWriter;
+-use common::json_path_writer::JSON_END_OF_PATH;
+ pub(crate) use serializer::ColumnarSerializer;
+ use stacker::{Addr, ArenaHashMap, MemoryArena};
+ 
+@@ -364,12 +363,6 @@ impl ColumnarWriter {
+         let (arena, buffers, dictionaries) = (&self.arena, &mut self.buffers, &self.dictionaries);
+         let mut symbol_byte_buffer: Vec<u8> = Vec::new();
+         for (column_name, column_type, addr) in columns {
+-            if column_name.contains(&JSON_END_OF_PATH) {
+-                // Tantivy uses b'0' as a separator for nested fields in JSON.
+-                // Column names with a b'0' are not simply ignored by the columnar (and the inverted
+-                // index).
+-                continue;
+-            }
+             match column_type {
+                 ColumnType::Bool => {
+                     let column_writer: ColumnWriter = self.bool_field_hash_map.read(addr);
+--- a/columnar/src/columnar/writer/serializer.rs
++++ b/columnar/src/columnar/writer/serializer.rs
+@@ -1,7 +1,6 @@
+ use std::io;
+ use std::io::Write;
+ 
+-use common::json_path_writer::JSON_END_OF_PATH;
+ use common::{BinarySerializable, CountingWriter};
+ use sstable::RangeSSTable;
+ use sstable::value::RangeValueWriter;
+@@ -19,8 +18,13 @@ pub struct ColumnarSerializer<W: io::Write> {
+ /// code.
+ fn prepare_key(key: &[u8], column_type: ColumnType, buffer: &mut Vec<u8>) {
+     buffer.clear();
+-    buffer.extend_from_slice(key);
+-    buffer.push(JSON_END_OF_PATH);
++    // Convert 0 bytes to '0' string, as 0 bytes are reserved for the end of the path.
++    if key.contains(&0u8) {
++        buffer.extend(key.iter().map(|&b| if b == 0 { b'0' } else { b }));
++    } else {
++        buffer.extend_from_slice(key);
++    }
++    buffer.push(0u8);
+     buffer.push(column_type.to_code());
+ }
+ 
+--- a/src/core/json_utils.rs
++++ b/src/core/json_utils.rs
+@@ -1,5 +1,5 @@
+ use columnar::NumericalValue;
+-use common::json_path_writer::{JSON_END_OF_PATH, JSON_PATH_SEGMENT_SEP};
++use common::json_path_writer::JSON_PATH_SEGMENT_SEP;
+ use common::{replace_in_place, JsonPathWriter};
+ use rustc_hash::FxHashMap;
+ 
+@@ -85,9 +85,6 @@ fn index_json_object<'a, V: Value<'a>>(
+     positions_per_path: &mut IndexingPositionsPerPath,
+ ) {
+     for (json_path_segment, json_value_visitor) in json_visitor {
+-        if json_path_segment.as_bytes().contains(&JSON_END_OF_PATH) {
+-            continue;
+-        }
+         json_path_writer.push(json_path_segment);
+         index_json_value(
+             doc,

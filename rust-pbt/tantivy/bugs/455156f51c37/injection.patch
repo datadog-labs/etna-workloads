@@ -1,0 +1,46 @@
+--- a/query-grammar/src/query_grammar.rs
++++ b/query-grammar/src/query_grammar.rs
+@@ -91,7 +91,7 @@ fn word(inp: &str) -> IResult<&str, Cow<'_, str>> {
+ 
+ fn word_infallible(
+     delimiter: &str,
+-    emit_error: bool,
++    _emit_error: bool,
+ ) -> impl Fn(&str) -> JResult<&str, Option<Cow<str>>> + '_ {
+     // emit error is set when receiving an unescaped `:` should emit an error
+ 
+@@ -109,18 +109,6 @@ fn word_infallible(
+             ),
+             |(opt_s, mut errors)| match opt_s {
+                 Some(s) => {
+-                    if emit_error
+-                        && (s
+-                            .as_bytes()
+-                            .windows(2)
+-                            .any(|window| window[0] != b'\\' && window[1] == b':')
+-                            || s.starts_with(':'))
+-                    {
+-                        errors.push(LenientErrorInternal {
+-                            pos: inp.len(),
+-                            message: "parsed possible invalid field as term".to_string(),
+-                        });
+-                    }
+                     if s.contains('\\') {
+                         (Some(Cow::Owned(interpret_escape(s))), errors)
+                     } else {
+@@ -405,6 +393,15 @@ fn literal_no_group_infallible(inp: &str) -> JResult<&str, Option<UserInputAst>>
+         |((field_name, _, leaf), mut errors)| {
+             (
+                 leaf.map(|leaf| {
++                    if matches!(&leaf, UserInputLeaf::Literal(literal)
++                            if literal.phrase.contains(':') && literal.delimiter == Delimiter::None)
++                        && field_name.is_none()
++                    {
++                        errors.push(LenientErrorInternal {
++                            pos: inp.len(),
++                            message: "parsed possible invalid field as term".to_string(),
++                        });
++                    }
+                     if matches!(&leaf, UserInputLeaf::Literal(literal)
+                             if literal.phrase == "NOT" && literal.delimiter == Delimiter::None)
+                         && field_name.is_none()

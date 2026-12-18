@@ -1,0 +1,22 @@
+--- a/zlib-rs/src/c_api.rs
++++ b/zlib-rs/src/c_api.rs
+@@ -253,7 +253,7 @@ impl gz_header {
+ 
+     pub(crate) fn flags(&self) -> u8 {
+         (if self.text != 0 { 1 } else { 0 })
+-            + (if self.hcrc != 0 { 2 } else { 0 })
++            + (if self.hcrc > 0 { 2 } else { 0 })
+             + (if self.extra.is_null() { 0 } else { 4 })
+             + (if self.name.is_null() { 0 } else { 8 })
+             + (if self.comment.is_null() { 0 } else { 16 })
+--- a/zlib-rs/src/deflate.rs
++++ b/zlib-rs/src/deflate.rs
+@@ -2742,7 +2742,7 @@ pub fn deflate(stream: &mut DeflateStream, flush: DeflateFlush) -> ReturnCode {
+                     stream.state.bit_writer.pending.extend(&bytes);
+                 }
+ 
+-                if gzhead.hcrc != 0 {
++                if gzhead.hcrc > 0 {
+                     stream.adler = crc32(
+                         stream.adler as u32,
+                         stream.state.bit_writer.pending.pending(),
