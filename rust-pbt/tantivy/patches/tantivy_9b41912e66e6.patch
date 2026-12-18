@@ -1,0 +1,35 @@
+--- a/src/query/bitset/mod.rs
++++ b/src/query/bitset/mod.rs
+@@ -63,23 +63,21 @@ impl DocSet for BitSetDocSet {
+     }
+ 
+     fn seek(&mut self, target: DocId) -> DocId {
+-        if target >= self.docs.max_value() {
+-            self.doc = TERMINATED;
+-            return TERMINATED;
+-        }
+         let target_bucket = target / 64u32;
++
++        // Mask for all of the bits greater or equal
++        // to our target document.
+         if target_bucket > self.cursor_bucket {
+             self.go_to_bucket(target_bucket);
+             let greater_filter: TinySet = TinySet::range_greater_or_equal(target);
+             self.cursor_tinybitset = self.cursor_tinybitset.intersect(greater_filter);
+-            self.advance()
+-        } else {
+-            let mut doc = self.doc();
+-            while doc < target {
+-                doc = self.advance();
+-            }
+-            doc
++            self.advance();
++        }
++        let mut doc = self.doc();
++        while doc < target {
++            doc = self.advance();
+         }
++        doc
+     }
+ 
+     /// Returns the current document

@@ -1,0 +1,58 @@
+--- a/zlib-rs/src/allocate.rs
++++ b/zlib-rs/src/allocate.rs
+@@ -31,9 +31,6 @@ unsafe extern "C" fn zalloc_c(opaque: *mut c_void, items: c_uint, size: c_uint)
+ 
+     let mut ptr = core::ptr::null_mut();
+     let size = items as size_t * size as size_t;
+-    if size == 0 {
+-        return ptr;
+-    }
+     // SAFETY: ALIGN is a power of 2 and multiple of sizeof(void*), as required by posix_memalign.
+     // In addition, since posix_memalign is allowed to return a unique but non-null pointer when
+     // called with a size of zero, we returned above if the size was zero.
+@@ -79,10 +76,6 @@ unsafe extern "C" fn zalloc_c_calloc(
+         fn calloc(nitems: size_t, size: size_t) -> *mut c_void;
+     }
+ 
+-    if items as size_t * size as size_t == 0 {
+-        return core::ptr::null_mut();
+-    }
+-
+     // SAFETY: When the item count or size is zero, calloc is allowed to return either
+     // null or some non-null value that is safe to free but not safe to dereference.
+     // To avoid the possibility of exposing such a pointer to Rust code, we check for
+@@ -111,9 +104,6 @@ unsafe extern "C" fn zfree_c(opaque: *mut c_void, ptr: *mut c_void) {
+ #[cfg(feature = "rust-allocator")]
+ unsafe extern "C" fn zalloc_rust(_opaque: *mut c_void, count: c_uint, size: c_uint) -> *mut c_void {
+     let size = count as usize * size as usize;
+-    if size == 0 {
+-        return core::ptr::null_mut();
+-    }
+ 
+     // internally, we want to align allocations to 64 bytes (in part for SIMD reasons)
+     let layout = Layout::from_size_align(size, ALIGN.into()).unwrap();
+@@ -135,9 +125,6 @@ unsafe extern "C" fn zalloc_rust_calloc(
+     size: c_uint,
+ ) -> *mut c_void {
+     let size = count as usize * size as usize;
+-    if size == 0 {
+-        return core::ptr::null_mut();
+-    }
+ 
+     // internally, we want to align allocations to 64 bytes (in part for SIMD reasons)
+     let layout = Layout::from_size_align(size, ALIGN.into()).unwrap();
+@@ -168,14 +155,6 @@ unsafe extern "C" fn zfree_rust(opaque: *mut c_void, ptr: *mut c_void) {
+     // SAFETY: The caller ensured that *opaque is valid to dereference.
+     let size = unsafe { *(opaque as *mut usize) };
+ 
+-    // zalloc_rust and zalloc_rust_calloc bypass the Rust allocator and just return
+-    // null when asked to allocate something of zero size. So if a caller tries to
+-    // free something of zero size, we return here rather than trying to call the
+-    // Rust deallocator.
+-    if size == 0 {
+-        return;
+-    }
+-
+     let layout = Layout::from_size_align(size, ALIGN.into());
+     let layout = layout.unwrap();
+ 

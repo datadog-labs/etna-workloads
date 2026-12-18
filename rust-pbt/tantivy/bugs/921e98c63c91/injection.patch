@@ -1,0 +1,30 @@
+--- a/src/aggregation/intermediate_agg_result.rs
++++ b/src/aggregation/intermediate_agg_result.rs
+@@ -1156,9 +1156,8 @@ impl IntermediateTermBucketResult {
+                     }
+                     entries = keyed.into_iter().map(|(_, entry)| entry).collect();
+                 }
+-                OrderTarget::Count => {
+-                    // Match the final result ordering at every pruning level: equal counts are
+-                    // ordered by key ascending, making the selected bucket set deterministic.
++                OrderTarget::Count if mode == PruneMode::Final => {
++                    // Match the final result ordering: equal counts are ordered by key ascending.
+                     let mut keyed: Vec<(Key, (IntermediateKey, IntermediateTermBucketEntry))> =
+                         entries
+                             .into_iter()
+@@ -1186,6 +1185,15 @@ impl IntermediateTermBucketResult {
+                     }
+                     entries = keyed.into_iter().map(|(_, entry)| entry).collect();
+                 }
++                OrderTarget::Count => {
++                    if req_internal.order.order == Order::Desc {
++                        entries.select_nth_unstable_by_key(size, |(_, e)| {
++                            std::cmp::Reverse(e.doc_count)
++                        });
++                    } else {
++                        entries.select_nth_unstable_by_key(size, |(_, e)| e.doc_count);
++                    }
++                }
+             }
+             let cutoff_doc_count = entries[size].1.doc_count;
+             self.sum_other_doc_count += entries[size..]

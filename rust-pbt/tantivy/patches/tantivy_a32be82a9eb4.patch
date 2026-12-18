@@ -1,0 +1,152 @@
+--- a/common/src/datetime.rs
++++ b/common/src/datetime.rs
+@@ -84,28 +84,11 @@ impl DateTime {
+     ///
+     /// The given date/time is converted to UTC and the actual
+     /// time zone is discarded.
+-    ///
+-    /// Dates outside the range representable with i64 nanoseconds
+-    /// saturate to [`Self::MIN`] or [`Self::MAX`].
+-    /// Use [`Self::try_from_utc()`] to detect such dates.
+     pub fn from_utc(dt: OffsetDateTime) -> Self {
+-        let timestamp_nanos = dt
+-            .unix_timestamp_nanos()
+-            .clamp(i64::MIN as i128, i64::MAX as i128) as i64;
++        let timestamp_nanos = dt.unix_timestamp_nanos() as i64;
+         Self { timestamp_nanos }
+     }
+ 
+-    /// Create new from `OffsetDateTime`
+-    ///
+-    /// The given date/time is converted to UTC and the actual
+-    /// time zone is discarded.
+-    ///
+-    /// Returns `None` if `dt` is outside the range representable with i64 nanoseconds.
+-    pub fn try_from_utc(dt: OffsetDateTime) -> Option<Self> {
+-        let timestamp_nanos = i64::try_from(dt.unix_timestamp_nanos()).ok()?;
+-        Some(Self { timestamp_nanos })
+-    }
+-
+     /// Create new from `PrimitiveDateTime`
+     ///
+     /// Implicitly assumes that the given date/time is in UTC!
+@@ -191,45 +174,3 @@ impl BinarySerializable for DateTime {
+         Ok(Self::from_timestamp_micros(timestamp_micros))
+     }
+ }
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    fn parse(rfc3339: &str) -> OffsetDateTime {
+-        OffsetDateTime::parse(rfc3339, &Rfc3339).unwrap()
+-    }
+-
+-    #[test]
+-    fn test_try_from_utc_boundaries() {
+-        let min = OffsetDateTime::from_unix_timestamp_nanos(i64::MIN as i128).unwrap();
+-        let max = OffsetDateTime::from_unix_timestamp_nanos(i64::MAX as i128).unwrap();
+-        assert_eq!(DateTime::try_from_utc(min), Some(DateTime::MIN));
+-        assert_eq!(DateTime::try_from_utc(max), Some(DateTime::MAX));
+-        let one_ns = time::Duration::nanoseconds(1);
+-        assert_eq!(DateTime::try_from_utc(min - one_ns), None);
+-        assert_eq!(DateTime::try_from_utc(max + one_ns), None);
+-    }
+-
+-    #[test]
+-    fn test_try_from_utc_in_range() {
+-        let dt = parse("2026-06-30T17:20:27Z");
+-        assert_eq!(
+-            DateTime::try_from_utc(dt),
+-            Some(DateTime::from_timestamp_secs(dt.unix_timestamp()))
+-        );
+-    }
+-
+-    #[test]
+-    fn test_from_utc_saturates() {
+-        let before_min = parse("1601-01-01T00:00:00Z");
+-        let after_max = parse("9999-12-31T23:59:59Z");
+-        assert_eq!(DateTime::from_utc(before_min), DateTime::MIN);
+-        assert_eq!(DateTime::from_utc(after_max), DateTime::MAX);
+-        let before_min_primitive = PrimitiveDateTime::new(before_min.date(), before_min.time());
+-        assert_eq!(
+-            DateTime::from_primitive(before_min_primitive),
+-            DateTime::MIN
+-        );
+-    }
+-}
+--- a/src/core/json_utils.rs
++++ b/src/core/json_utils.rs
+@@ -288,7 +288,7 @@ fn try_convert_to_datetime_and_append_to_json_term(
+     truncate_date_for_search: bool,
+ ) -> Option<Term> {
+     let dt = OffsetDateTime::parse(text, &Rfc3339).ok()?;
+-    let mut dt = DateTime::try_from_utc(dt.to_offset(UtcOffset::UTC))?;
++    let mut dt = DateTime::from_utc(dt.to_offset(UtcOffset::UTC));
+     if truncate_date_for_search {
+         dt = dt.truncate(DATE_TIME_PRECISION_INDEXED);
+     }
+--- a/src/schema/document/existing_type_impls.rs
++++ b/src/schema/document/existing_type_impls.rs
+@@ -55,12 +55,12 @@ impl<'a> Value<'a> for &'a serde_json::Value {
+             }
+             serde_json::Value::String(text) => {
+                 if can_be_rfc3339_date_time(text) {
+-                    match OffsetDateTime::parse(text, &Rfc3339)
+-                        .ok()
+-                        .and_then(|dt| DateTime::try_from_utc(dt.to_offset(time::UtcOffset::UTC)))
+-                    {
+-                        Some(dt) => ReferenceValueLeaf::Date(dt).into(),
+-                        None => ReferenceValueLeaf::Str(text).into(),
++                    match OffsetDateTime::parse(text, &Rfc3339) {
++                        Ok(dt) => {
++                            let dt_utc = dt.to_offset(time::UtcOffset::UTC);
++                            ReferenceValueLeaf::Date(DateTime::from_utc(dt_utc)).into()
++                        }
++                        Err(_) => ReferenceValueLeaf::Str(text).into(),
+                     }
+                 } else {
+                     ReferenceValueLeaf::Str(text).into()
+--- a/src/schema/document/owned_value.rs
++++ b/src/schema/document/owned_value.rs
+@@ -428,12 +428,12 @@ impl From<serde_json::Value> for OwnedValue {
+             }
+             serde_json::Value::String(text) => {
+                 if can_be_rfc3339_date_time(&text) {
+-                    match OffsetDateTime::parse(&text, &Rfc3339)
+-                        .ok()
+-                        .and_then(|dt| DateTime::try_from_utc(dt.to_offset(time::UtcOffset::UTC)))
+-                    {
+-                        Some(dt) => Self::Date(dt),
+-                        None => Self::Str(text),
++                    match OffsetDateTime::parse(&text, &Rfc3339) {
++                        Ok(dt) => {
++                            let dt_utc = dt.to_offset(time::UtcOffset::UTC);
++                            Self::Date(DateTime::from_utc(dt_utc))
++                        }
++                        Err(_) => Self::Str(text),
+                     }
+                 } else {
+                     Self::Str(text)
+--- a/src/schema/field_type.rs
++++ b/src/schema/field_type.rs
+@@ -406,16 +406,10 @@ impl FieldType {
+                         OffsetDateTime::parse(&field_text, &Rfc3339).map_err(|_err| {
+                             ValueParsingError::TypeError {
+                                 expected: "rfc3339 format",
+-                                json: JsonValue::String(field_text.clone()),
++                                json: JsonValue::String(field_text),
+                             }
+                         })?;
+-                    let dt = DateTime::try_from_utc(dt_with_fixed_tz).ok_or(
+-                        ValueParsingError::OverflowError {
+-                            expected: "date between 1677-09-21 and 2262-04-11",
+-                            json: JsonValue::String(field_text),
+-                        },
+-                    )?;
+-                    Ok(dt.into())
++                    Ok(DateTime::from_utc(dt_with_fixed_tz).into())
+                 }
+                 FieldType::Str(_) => Ok(OwnedValue::Str(field_text)),
+                 FieldType::U64(opt) => {

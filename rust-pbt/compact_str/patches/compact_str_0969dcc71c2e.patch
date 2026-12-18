@@ -1,0 +1,53 @@
+--- a/compact_str/src/lib.rs
++++ b/compact_str/src/lib.rs
+@@ -985,8 +985,7 @@ impl CompactString {
+         } else if n == 1 {
+             self.clone()
+         } else {
+-            let cap = self.len().checked_mul(n).expect("capacity overflow");
+-            let mut out = Self::with_capacity(cap);
++            let mut out = Self::with_capacity(self.len() * n);
+             (0..n).for_each(|_| out.push_str(self));
+             out
+         }
+@@ -996,8 +995,7 @@ impl CompactString {
+     ///
+     /// If the length of the [`CompactString`] is less or equal to `new_len`, the call is a no-op.
+     ///
+-    /// Calling this function does not change the capacity of the [`CompactString`], unless the
+-    /// [`CompactString`] is backed by a `&'static str`.
++    /// Calling this function does not change the capacity of the [`CompactString`].
+     ///
+     /// # Panics
+     ///
+@@ -1094,8 +1092,7 @@ impl CompactString {
+ 
+     /// Reduces the length of the [`CompactString`] to zero.
+     ///
+-    /// Calling this function does not change the capacity of the [`CompactString`], unless the
+-    /// [`CompactString`] is backed by a `&'static str`.
++    /// Calling this function does not change the capacity of the [`CompactString`].
+     ///
+     /// ```
+     /// # use compact_str::CompactString;
+--- a/compact_str/src/repr/heap.rs
++++ b/compact_str/src/repr/heap.rs
+@@ -179,6 +179,8 @@ impl HeapBuffer {
+ 
+     /// Try to grow the [`HeapBuffer`] by reallocating, returning an error if we fail
+     pub(crate) fn realloc(&mut self, new_capacity: usize) -> Result<usize, ()> {
++        let new_cap = Capacity::new(new_capacity);
++
+         // We can't reallocate to a size less than our length, or else we'd clip the string
+         if new_capacity < self.len {
+             return Err(());
+@@ -191,9 +193,6 @@ impl HeapBuffer {
+ 
+         // Always allocate at least MIN_HEAP_SIZE
+         let new_capacity = cmp::max(new_capacity, MIN_HEAP_SIZE);
+-        // N.B. must be computed _after_ the MIN_HEAP_SIZE clamp so the stored capacity matches the
+-        // layout we actually (re)allocate with, otherwise dealloc/realloc get a mismatched layout.
+-        let new_cap = Capacity::new(new_capacity);
+ 
+         let (new_cap, new_ptr) = match (self.cap.is_heap(), new_cap.is_heap()) {
+             // both current and new capacity can be stored inline
