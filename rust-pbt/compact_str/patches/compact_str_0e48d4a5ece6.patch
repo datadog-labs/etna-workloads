@@ -1,0 +1,60 @@
+--- a/compact_str/src/lib.rs
++++ b/compact_str/src/lib.rs
+@@ -1268,25 +1268,15 @@ impl CompactString {
+     pub fn retain(&mut self, mut predicate: impl FnMut(char) -> bool) {
+         // We iterate over the string, and copy character by character.
+ 
+-        struct SetLenOnDrop<'a> {
+-            self_: &'a mut CompactString,
+-            src_idx: usize,
+-            dst_idx: usize,
+-        }
+-
+-        let mut g = SetLenOnDrop {
+-            self_: self,
+-            src_idx: 0,
+-            dst_idx: 0,
+-        };
+-        let original_len = g.self_.len();
+-        let ptr = g.self_.0.as_mut_ptr();
+-        while g.src_idx < original_len {
++        let original_len = self.len();
++        let ptr = self.0.as_mut_ptr();
++        let mut dst_idx = 0;
++        let mut src_idx = 0;
++        while src_idx < original_len {
+             // SAFETY: Everything at and after `src_idx` is an untouched suffix of the
+             // original string. In particular, it is initialized, valid UTF-8, and non-empty.
+             let ch = unsafe {
+-                let suffix =
+-                    core::slice::from_raw_parts(ptr.add(g.src_idx), original_len - g.src_idx);
++                let suffix = core::slice::from_raw_parts(ptr.add(src_idx), original_len - src_idx);
+                 core::str::from_utf8_unchecked(suffix)
+                     .chars()
+                     .next()
+@@ -1298,20 +1288,15 @@ impl CompactString {
+                 // destination ends no later than the end of the current source character, so
+                 // the unprocessed suffix remains unchanged.
+                 unsafe {
+-                    core::ptr::copy(ptr.add(g.src_idx), ptr.add(g.dst_idx), ch_len);
++                    core::ptr::copy(ptr.add(src_idx), ptr.add(dst_idx), ch_len);
+                 }
+-                g.dst_idx += ch_len;
++                dst_idx += ch_len;
+             }
+-            g.src_idx += ch_len;
++            src_idx += ch_len;
+         }
+ 
+-        impl Drop for SetLenOnDrop<'_> {
+-            fn drop(&mut self) {
+-                // SAFETY: We know that the index is a valid position to break the string.
+-                unsafe { self.self_.set_len(self.dst_idx) };
+-            }
+-        }
+-        drop(g);
++        // SAFETY: We know that the index is a valid position to break the string.
++        unsafe { self.set_len(dst_idx) };
+     }
+ 
+     /// Decode a bytes slice as UTF-8 string, replacing any illegal codepoints

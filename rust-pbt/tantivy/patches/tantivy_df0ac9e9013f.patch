@@ -1,0 +1,21 @@
+--- a/src/schema/facet.rs
++++ b/src/schema/facet.rs
+@@ -7,7 +7,6 @@ use std::string::FromUtf8Error;
+ use common::*;
+ use once_cell::sync::Lazy;
+ use regex::Regex;
+-use serde::de::Error as _;
+ use serde::{Deserialize, Deserializer, Serialize, Serializer};
+ 
+ const SLASH_BYTE: u8 = b'/';
+@@ -225,9 +224,7 @@ impl Serialize for Facet {
+ impl<'de> Deserialize<'de> for Facet {
+     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+     where D: Deserializer<'de> {
+-        <Cow<'de, str> as Deserialize<'de>>::deserialize(deserializer).and_then(|path| {
+-            Facet::from_text(&*path).map_err(|err| D::Error::custom(err.to_string()))
+-        })
++        <&'de str as Deserialize<'de>>::deserialize(deserializer).map(Facet::from)
+     }
+ }
+ 

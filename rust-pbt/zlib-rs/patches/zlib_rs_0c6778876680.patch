@@ -1,0 +1,15 @@
+--- a/zlib-rs/src/adler32/neon.rs
++++ b/zlib-rs/src/adler32/neon.rs
+@@ -64,12 +64,6 @@ unsafe fn adler32_neon_internal(mut adler: u32, buf: &[u8]) -> u32 {
+ 
+     pair = handle_tail(pair, before);
+ 
+-    // NOTE: zlib-ng adjusts the chunk size to account for already having consumed some input. We
+-    // instead just mod the pair by BASE and then use the full chunk width below. Failing to do so
+-    // can result in overflow.
+-    pair.0 %= BASE;
+-    pair.1 %= BASE;
+-
+     for chunk in middle.chunks(NMAX as usize / core::mem::size_of::<uint8x16_t>()) {
+         pair = unsafe { accum32(pair, chunk) };
+         pair.0 %= BASE;
