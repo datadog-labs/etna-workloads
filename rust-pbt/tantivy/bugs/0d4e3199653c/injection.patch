@@ -1,0 +1,31 @@
+--- a/src/aggregation/bucket/term_agg/mod.rs
++++ b/src/aggregation/bucket/term_agg/mod.rs
+@@ -25,7 +25,7 @@ use crate::aggregation::intermediate_agg_result::{
+     IntermediateKey, IntermediateTermBucketEntry, IntermediateTermBucketResult,
+ };
+ use crate::aggregation::segment_agg_result::{BucketIdProvider, SegmentAggregationCollector};
+-use crate::aggregation::{format_date, BucketId, Key, ValueSource};
++use crate::aggregation::{f64_from_fastfield_u64, format_date, BucketId, Key, ValueSource};
+ use crate::error::DataCorruption;
+ use crate::TantivyError;
+ 
+@@ -1524,17 +1524,8 @@ where
+                     reborrow_opt_collector(&mut sub_agg_collector),
+                     agg_data,
+                 )?;
+-                let key_val: NumericalValue = match column_type {
+-                    ColumnType::U64 => val.into(),
+-                    ColumnType::I64 => i64::from_u64(val).into(),
+-                    _ => {
+-                        return Err(TantivyError::SchemaError(format!(
+-                            "unknown key type: {}",
+-                            column_type
+-                        )))
+-                    }
+-                };
+-                out.push((key_val.normalize().into(), intermediate_entry));
++                let val = f64_from_fastfield_u64(val, column_type);
++                out.push((IntermediateKey::F64(val), intermediate_entry));
+             }
+         };
+ 

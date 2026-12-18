@@ -1,0 +1,50 @@
+--- a/src/query/query_parser/query_parser.rs
++++ b/src/query/query_parser/query_parser.rs
+@@ -611,8 +611,6 @@ impl QueryParser {
+                 field,
+                 json_path,
+                 phrase,
+-                slop,
+-                prefix,
+                 &self.tokenizer_manager,
+                 json_options,
+             ),
+@@ -1010,14 +1008,11 @@ fn generate_literals_for_str(
+     }))
+ }
+ 
+-#[expect(clippy::too_many_arguments)]
+ fn generate_literals_for_json_object(
+     field_name: &str,
+     field: Field,
+     json_path: &str,
+     phrase: &str,
+-    slop: u32,
+-    prefix: bool,
+     tokenizer_manager: &TokenizerManager,
+     json_options: &JsonObjectOptions,
+ ) -> Result<Vec<LogicalLiteral>, QueryParserError> {
+@@ -1054,12 +1049,6 @@ fn generate_literals_for_json_object(
+     });
+ 
+     if positions_and_terms.len() <= 1 {
+-        if prefix {
+-            return Err(QueryParserError::PhrasePrefixRequiresAtLeastTwoTerms {
+-                phrase: phrase.to_owned(),
+-                tokenizer: text_options.tokenizer().to_owned(),
+-            });
+-        }
+         for (_, term) in positions_and_terms {
+             logical_literals.push(LogicalLiteral::Term(term));
+         }
+@@ -1072,8 +1061,8 @@ fn generate_literals_for_json_object(
+     }
+     logical_literals.push(LogicalLiteral::Phrase {
+         terms: positions_and_terms,
+-        slop,
+-        prefix,
++        slop: 0,
++        prefix: false,
+     });
+     Ok(logical_literals)
+ }

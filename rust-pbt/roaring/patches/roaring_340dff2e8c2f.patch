@@ -1,0 +1,17 @@
+--- a/roaring/src/bitmap/store/bitmap_store.rs
++++ b/roaring/src/bitmap/store/bitmap_store.rs
+@@ -344,11 +344,10 @@ impl BitmapStore {
+         let (end_id, end_bit) = (key(interval.end()), bit(interval.end()));
+         let mut amount: u64 = 0;
+         for (i, mut cur_bit) in self.bits[start_id..=end_id].iter().copied().enumerate() {
+-            if i == 0 {
++            if i == start_id {
+                 cur_bit &= u64::MAX << start_bit;
+-            }
+-            if i == end_id - start_id {
+-                cur_bit &= u64::MAX >> (64 - end_bit - 1);
++            } else if i == end_id {
++                cur_bit &= !(u64::MAX << (u64::BITS - end_bit as u32));
+             }
+             amount += u64::from(cur_bit.count_ones());
+         }
