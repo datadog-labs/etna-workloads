@@ -1,0 +1,62 @@
+--- a/src/hazardous/kdf/scrypt/mod.rs
++++ b/src/hazardous/kdf/scrypt/mod.rs
+@@ -57,7 +57,6 @@
+ //! - The hashed password does not match the expected when verifying.
+ //! - `salt` is empty when using [`Scrypt::derive_key_encoded`] or parsing a [`PasswordHash`].
+ //! - `expected` is empty.
+-//! - `hash_len` is less than `10` when using [`Scrypt::derive_key_encoded`].
+ //!
+ //! # Security
+ //! - `PasswordHash::TryFrom<&str>` and later verification sets no additional bounds on cost parameters.
+@@ -137,8 +136,6 @@ pub const R_BLK_MAX: u32 = (i32::MAX as u32) / 256;
+ const N_MAX: u32 = (i32::MAX as u32) / 128;
+ /// scrypt `n * 128 * r` must be less than [i32::MAX].
+ pub const LOGN_MAX: u32 = 31;
+-/// Minimum [`ScryptPasswordHash`] length.
+-pub const PHC_MIN_HASHLEN: usize = 10; // https://github.com/P-H-C/phc-string-format/blob/master/phc-sf-spec.md#function-duties
+ 
+ #[derive(Debug)]
+ #[cfg(feature = "safe_api")]
+@@ -173,7 +170,6 @@ impl TypeSpec for ScryptPasswordHash {
+ ///   be represented as a `u32`.
+ /// - The parameters in the encoded password hash are not correctly ordered. The ordering must be:
+ ///   - `$scrypt$ln=<value>,r=<value>,p=<value>$<salt>$<hash>`
+-/// - The decoded password hash is less than [`PHC_MIN_HASHLEN`] bytes.
+ ///
+ /// # Panics:
+ /// A panic will occur if:
+@@ -503,9 +499,6 @@ impl Scrypt {
+         if salt.is_empty() {
+             return Err(UnknownCryptoError);
+         }
+-        if hash_len < PHC_MIN_HASHLEN {
+-            return Err(UnknownCryptoError);
+-        }
+ 
+         let mut pwhash = ScryptPhc {
+             variant: ScryptPhc::VALID_VARIANT.into(),
+--- a/src/hazardous/kdf/scrypt/phc.rs
++++ b/src/hazardous/kdf/scrypt/phc.rs
+@@ -26,10 +26,7 @@ use crate::{
+         UnprotectedAsRef,
+         sealed::{Data, TryFromBytes},
+     },
+-    hazardous::kdf::{
+-        parse_decimal_value,
+-        scrypt::{CostParams, PHC_MIN_HASHLEN},
+-    },
++    hazardous::kdf::{parse_decimal_value, scrypt::CostParams},
+ };
+ use core::fmt::Debug;
+ use ct_codecs::{Base64NoPadding, Encoder};
+@@ -152,9 +149,7 @@ impl TryFrom<&str> for ScryptPhc {
+         }
+         let password_hash_raw = Base64NoPadding::decode_to_vec(parts.next().unwrap(), None)?;
+         // NOTE(brycx): This is not an RFC limitation but rather one for more stable and predictable parsing.
+-        // Unlike Argon2, scrypt does not bind to the output length, so this
+-        // needs to be a minimum as is defined in P-H-C.
+-        if password_hash_raw.len() < PHC_MIN_HASHLEN {
++        if password_hash_raw.is_empty() {
+             return Err(UnknownCryptoError);
+         }
+ 
