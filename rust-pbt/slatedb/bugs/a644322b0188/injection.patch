@@ -1,0 +1,41 @@
+--- a/slatedb/src/manifest/mod.rs
++++ b/slatedb/src/manifest/mod.rs
+@@ -1001,14 +1001,8 @@ impl Manifest {
+     ) -> Self {
+         let mut clone_external_dbs = vec![];
+ 
+-        // Carry over each inherited external_db that still holds SSTs, with a fresh
+-        // final_checkpoint_id. An entry whose SSTs were all re-localized contributes nothing,
+-        // and the detach collector may already have released the checkpoint it pinned.
+-        for parent_external_db in parent_manifest
+-            .external_dbs
+-            .iter()
+-            .filter(|external_db| !external_db.sst_ids.is_empty())
+-        {
++        // Carry over each inherited external_db with a fresh final_checkpoint_id.
++        for parent_external_db in &parent_manifest.external_dbs {
+             clone_external_dbs.push(ExternalDb {
+                 path: parent_external_db.path.clone(),
+                 // don't depend on the original source_checkpoint: it was supplied by the user and
+@@ -1404,18 +1398,14 @@ impl Manifest {
+     }
+ 
+     /// Build the union's `external_dbs` list. Forwards every source's
+-    /// inherited `external_dbs` that still hold SSTs and adds one entry per
+-    /// source that owns SSTs directly. `final_checkpoint_id` is left as `None`; it is
++    /// inherited `external_dbs` and adds one entry per source that owns
++    /// SSTs directly. `final_checkpoint_id` is left as `None`; it is
+     /// regenerated after the post-loop deduplication.
+     fn build_external_dbs(sources: &[&CloneSource]) -> Vec<ExternalDb> {
+         let mut external_dbs = vec![];
+         for source in sources {
+             let manifest = &source.manifest;
+-            for parent_external_db in manifest
+-                .external_dbs
+-                .iter()
+-                .filter(|external_db| !external_db.sst_ids.is_empty())
+-            {
++            for parent_external_db in &manifest.external_dbs {
+                 external_dbs.push(ExternalDb {
+                     path: parent_external_db.path.clone(),
+                     // don't depend on the original source_checkpoint: it was supplied by the user and

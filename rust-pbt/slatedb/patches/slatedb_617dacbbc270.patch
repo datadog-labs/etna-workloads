@@ -1,0 +1,78 @@
+--- a/slatedb/src/db.rs
++++ b/slatedb/src/db.rs
+@@ -459,10 +459,11 @@ impl DbInner {
+             .value
+             .core
+             .replay_after_wal_id;
++        let writer_epoch = self.state.read().state().manifest.value.writer_epoch;
+         fail_point!(
+             Arc::clone(&self.fp_registry),
+             "replay-wal-pause",
+-            self.state.read().state().manifest.value.writer_epoch == 1,
++            writer_epoch == 1,
+             |_| -> Result<(), SlateDBError> { Ok(()) }
+         );
+ 
+@@ -488,8 +489,10 @@ impl DbInner {
+                 // the GC has removed this WAL entry. Check the latest manifest's
+                 // writer_epoch to see if this client is fenced.
+                 Err(SlateDBError::WalTruncated(wal_id)) => {
+-                    // Refresh checks the manifest epoch and returns Fenced if it has advanced.
+                     self.memtable_flusher.refresh_manifest().await?;
++                    if self.state.read().state().manifest.value.writer_epoch > writer_epoch {
++                        return Err(SlateDBError::Fenced);
++                    }
+                     return Err(SlateDBError::WalTruncated(wal_id));
+                 }
+                 Err(err) => return Err(err),
+@@ -531,9 +534,6 @@ impl DbInner {
+             current_memtable_wal_id = replayed_table_last_wal_id;
+         }
+ 
+-        // Reject a writer that lost its epoch during replay (#2225).
+-        self.memtable_flusher.refresh_manifest().await?;
+-
+         let guard = self.state.read();
+         self.status_manager
+             .report_memtable_segments(collect_touched_segments(&guard.view()));
+--- a/slatedb/src/fence.rs
++++ b/slatedb/src/fence.rs
+@@ -84,7 +84,6 @@ impl WriterFencer {
+     /// a new `FenceableManifest` with a bumped epoch, and (2) delegating WAL fencing and recovery
+     /// to the configured [`WriterInit`]. Returns the fenced manifest, the initialized WAL writer,
+     /// and the iterator that must be replayed to recover up to the current epoch.
+-    /// The caller must validate epoch ownership after replay, before serving reads or writes.
+     pub(crate) async fn fence(
+         mut self,
+         stored_manifest: StoredManifest,
+@@ -117,9 +116,14 @@ impl WriterFencer {
+ 
+         let mut manifest = manifest.into();
+         let result = wal_writer_init.fence_and_init(&mut manifest).await?;
++        let mut manifest: FenceableManifest = manifest.into();
++
++        // Refresh validates that we own the latest epoch still.
++        manifest.refresh().await?;
++        fail_point_send!(self.fp_tx, "FinalRefreshManifest");
+ 
+         Ok(WriterFenceResult {
+-            manifest: manifest.into(),
++            manifest,
+             wal_writer: result.wal_writer,
+             replay_iterator: result.replay_iterator,
+         })
+--- a/slatedb/src/wal/mod.rs
++++ b/slatedb/src/wal/mod.rs
+@@ -114,9 +114,9 @@ impl WriterManifest {
+         self.manifest().writer_epoch()
+     }
+ 
+-    /// Refreshes the manifest and checks that this writer still owns its epoch.
+-    /// [`WriterInit::fence_and_init`] implementations can call this during WAL fencing.
+-    /// SlateDB also validates epoch ownership after WAL replay, before opening the database.
++    /// Refreshes the current manifest. Implementations of `WriterInit::fence_and_init` can
++    /// use this to detect whether the manifest has been fenced while executing the fencing
++    /// protocol. SlateDB will call this after calling [`WriterInit::fence_and_init`]
+     pub async fn refresh(&mut self) -> Result<(), WalError> {
+         self.manifest.refresh().await?;
+         Ok(())

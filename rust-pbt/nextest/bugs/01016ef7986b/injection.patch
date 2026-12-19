@@ -1,0 +1,31 @@
+--- a/nextest-runner/src/reporter/displayer/progress.rs
++++ b/nextest-runner/src/reporter/displayer/progress.rs
+@@ -397,12 +397,7 @@ impl ProgressBarState {
+                 ..
+             } => {
+                 self.remove_test(test_instance);
+-                // If the run is already cancelled, the unit exits after the
+-                // delay without sending a TestFinished event, so there is
+-                // nothing to wait for.
+-                if self.stats.cancel_reason.is_none()
+-                    && let Some(running_tests) = &mut self.running_tests
+-                {
++                if let Some(running_tests) = &mut self.running_tests {
+                     running_tests.push(RunningTest {
+                         binary_id: test_instance.binary_id.clone(),
+                         test_name: test_instance.test_name.to_owned(),
+@@ -480,14 +475,6 @@ impl ProgressBarState {
+                     current_stats.cancel_reason,
+                     styles,
+                 ));
+-
+-                // Units waiting out a retry delay don't start another attempt
+-                // once the run is cancelled, and exit without sending a
+-                // TestFinished event. Drop their rows now, since nothing else
+-                // will.
+-                if let Some(running_tests) = &mut self.running_tests {
+-                    running_tests.retain(|rt| !matches!(rt.status, RunningTestStatus::Delay(_)));
+-                }
+             }
+             _ => {}
+         }

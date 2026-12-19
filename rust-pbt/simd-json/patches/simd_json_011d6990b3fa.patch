@@ -1,0 +1,80 @@
+--- a/src/charutils.rs
++++ b/src/charutils.rs
+@@ -3,7 +3,7 @@ use std::mem::MaybeUninit;
+ use crate::safer_unchecked::GetSaferUnchecked;
+ 
+ const STRUCTURAL_OR_WHITESPACE_NEGATED: [u32; 256] = [
+-    1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
++    0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+     0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1,
+     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1,
+     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1, 0, 1, 1,
+@@ -14,7 +14,7 @@ const STRUCTURAL_OR_WHITESPACE_NEGATED: [u32; 256] = [
+ ];
+ 
+ const STRUCTURAL_OR_WHITESPACE: [u32; 256] = [
+-    0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
++    1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+     1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0,
+     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0,
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -979,7 +979,7 @@ impl<'de> Deserializer<'de> {
+         buffer: &mut Buffers,
+         tape: &mut Vec<Node<'de>>,
+     ) -> Result<()> {
+-        const LOTS_OF_SPACES: [u8; SIMDINPUT_LENGTH] = [b' '; SIMDINPUT_LENGTH];
++        const LOTS_OF_ZOERS: [u8; SIMDINPUT_LENGTH] = [0; SIMDINPUT_LENGTH];
+         let len = input.len();
+         let simd_safe_len = len + SIMDINPUT_LENGTH;
+ 
+@@ -1001,11 +1001,11 @@ impl<'de> Deserializer<'de> {
+                 .copy_from_nonoverlapping(input.as_ptr(), len);
+ 
+             // initialize all remaining bytes
+-            // this also ensures we have whitespace to terminate the buffer
++            // this also ensures we have a 0 to terminate the buffer
+             input_buffer
+                 .as_mut_ptr()
+                 .add(len)
+-                .copy_from_nonoverlapping(LOTS_OF_SPACES.as_ptr(), SIMDINPUT_LENGTH);
++                .copy_from_nonoverlapping(LOTS_OF_ZOERS.as_ptr(), SIMDINPUT_LENGTH);
+ 
+             // safety: all bytes are initialized
+             input_buffer.set_len(simd_safe_len);
+--- a/src/numberparse/correct.rs
++++ b/src/numberparse/correct.rs
+@@ -177,13 +177,6 @@ impl Deserializer<'_> {
+             }
+             _ => {}
+         }
+-        // The byte terminating the number must be structural-or-whitespace.
+-        // Checked here, before dispatching, so it also covers the cold
+-        // `parse_large_integer` and `f64_from_parts_slow` paths below, which
+-        // do not re-validate the terminator themselves.
+-        if is_structural_or_whitespace(get!(buf, idx)) == 0 {
+-            err!(idx, get!(buf, idx))
+-        }
+         if is_float {
+             if unlikely!(digit_count >= 19) {
+                 let orig_start = start;
+@@ -198,6 +191,9 @@ impl Deserializer<'_> {
+                     );
+                 }
+             }
++            if is_structural_or_whitespace(get!(buf, idx)) == 0 {
++                err!(idx, get!(buf, idx))
++            }
+             f64_from_parts(
+                 !negative,
+                 num,
+@@ -207,6 +203,8 @@ impl Deserializer<'_> {
+             )
+         } else if unlikely!(digit_count >= 18) {
+             parse_large_integer(start_idx, buf, negative, idx)
++        } else if is_structural_or_whitespace(get!(buf, idx)) == 0 {
++            err!(idx, get!(buf, idx))
+         } else {
+             Ok(if negative {
+                 StaticNode::I64(unsafe { static_cast_i64!(num.wrapping_neg()) })
