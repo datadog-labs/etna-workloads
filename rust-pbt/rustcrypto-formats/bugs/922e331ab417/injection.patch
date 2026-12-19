@@ -1,0 +1,112 @@
+--- a/der/src/length/indefinite.rs
++++ b/der/src/length/indefinite.rs
+@@ -19,11 +19,10 @@
+ //! >
+ //! > The end-of-contents octets shall consist of two zero octets.
+ 
+-use super::INDEFINITE_LENGTH_OCTET;
+-use crate::{Decode, ErrorKind, Length, Reader, Tag, reader::MAX_NESTING_DEPTH};
++use crate::{Decode, ErrorKind, Header, Length, Reader};
+ 
+ #[cfg(feature = "alloc")]
+-use crate::Header;
++use crate::Tag;
+ 
+ #[cfg(feature = "alloc")]
+ use alloc::vec::Vec;
+@@ -37,49 +36,20 @@ const EOC_TAG: u8 = 0x00;
+ /// resulting length based on the amount of data decoded.
+ pub(super) fn decode_indefinite_length<'a>(reader: &mut impl Reader<'a>) -> crate::Result<Length> {
+     let start_pos = reader.position();
+-    let mut depth = 1;
+ 
+     loop {
+         // Look for the end-of-contents marker
+         if reader.peek_byte() == Some(EOC_TAG) {
+             read_eoc(reader)?;
+-            depth -= 1;
+ 
+-            if depth == 0 {
+-                // Compute how much we read and flag the decoded length as indefinite
+-                let mut ret = (reader.position() - start_pos)?;
+-                ret.indefinite = true;
+-                return Ok(ret);
+-            }
+-
+-            continue;
++            // Compute how much we read and flag the decoded length as indefinite
++            let mut ret = (reader.position() - start_pos)?;
++            ret.indefinite = true;
++            return Ok(ret);
+         }
+ 
+-        let (tag, is_constructed) = Tag::decode_with_constructed_bit(reader)?;
+-
+-        if reader.peek_byte() == Some(INDEFINITE_LENGTH_OCTET) {
+-            reader.read_byte()?;
+-
+-            if !is_constructed {
+-                return Err(reader.error(ErrorKind::IndefiniteLength));
+-            }
+-
+-            if depth >= MAX_NESTING_DEPTH {
+-                return Err(reader.error(ErrorKind::NestingDepth));
+-            }
+-
+-            depth += 1;
+-        } else {
+-            // Only decode definite lengths here: indefinite lengths would recurse.
+-            let length = Length::decode(reader).map_err(|e| {
+-                if e.kind() == ErrorKind::Overlength {
+-                    reader.error(tag.length_error())
+-                } else {
+-                    e
+-                }
+-            })?;
+-            reader.drain(length)?;
+-        }
++        let header = Header::decode(reader)?;
++        reader.drain(header.length())?;
+     }
+ }
+ 
+--- a/der/src/reader.rs
++++ b/der/src/reader.rs
+@@ -17,9 +17,6 @@ use alloc::vec::Vec;
+ #[cfg(feature = "ber")]
+ use crate::length::indefinite::read_eoc;
+ 
+-/// Maximum nesting depth for readers and BER indefinite-length scanning.
+-pub(crate) const MAX_NESTING_DEPTH: usize = 64;
+-
+ /// Reader trait which reads DER-encoded input.
+ pub trait Reader<'r>: Clone {
+     /// Does this reader support the `read_slice` method? (i.e. can it borrow from his input?)
+--- a/der/src/reader/position.rs
++++ b/der/src/reader/position.rs
+@@ -1,6 +1,5 @@
+ //! Position tracking for processing nested input messages using only the stack.
+ 
+-use super::MAX_NESTING_DEPTH;
+ use crate::{Error, ErrorKind, Length, Result};
+ 
+ /// State tracker for the current position in the input.
+@@ -17,6 +16,9 @@ pub(super) struct Position {
+ }
+ 
+ impl Position {
++    /// Maximum number of nested messages we tolerate (prevents stack exhaustion).
++    const MAX_DEPTH: usize = 64;
++
+     /// Create a new position tracker with the given overall length.
+     pub(super) fn new(input_len: Length) -> Self {
+         Self {
+@@ -72,7 +74,7 @@ impl Position {
+     /// A [`Resumption`] value which can be used to continue parsing the outer message.
+     pub(super) fn split_nested(&mut self, len: Length) -> Result<Resumption> {
+         match self.depth.checked_add(1) {
+-            Some(depth) if depth <= MAX_NESTING_DEPTH => self.depth = depth,
++            Some(depth) if depth <= Self::MAX_DEPTH => self.depth = depth,
+             _ => return Err(self.error(ErrorKind::NestingDepth)),
+         }
+ 

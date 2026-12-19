@@ -1,0 +1,36 @@
+--- a/der/src/asn1/set_of.rs
++++ b/der/src/asn1/set_of.rs
+@@ -260,7 +260,7 @@ where
+ 
+         if reader.encoding_rules().is_der() {
+             // Ensure elements of the `SetOf` are sorted and will serialize as valid DER
+-            der_sort(result.inner.as_mut())?;
++            validate(result.inner.as_ref())?;
+         }
+ 
+         Ok(result)
+@@ -634,7 +634,7 @@ where
+         }
+ 
+         if reader.encoding_rules().is_der() {
+-            der_sort(inner.as_mut())?;
++            validate(inner.as_ref())?;
+         }
+ 
+         Ok(Self { inner })
+@@ -740,6 +740,15 @@ fn check_der_ordering<T: DerOrd>(a: &T, b: &T) -> Result<(), Error> {
+     Ok(())
+ }
+ 
++/// Validate that the elements of a `SET OF` are already in DER order.
++fn validate<T: DerOrd>(slice: &[T]) -> Result<(), Error> {
++    for pair in slice.windows(2) {
++        check_der_ordering(&pair[0], &pair[1])?;
++    }
++
++    Ok(())
++}
++
+ /// Sort a mut slice according to its [`DerOrd`], returning any errors which
+ /// might occur during the comparison.
+ ///

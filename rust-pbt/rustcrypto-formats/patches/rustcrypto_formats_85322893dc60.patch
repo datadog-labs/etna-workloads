@@ -1,0 +1,41 @@
+--- a/pem-rfc7468/src/grammar.rs
++++ b/pem-rfc7468/src/grammar.rs
+@@ -25,16 +25,10 @@ pub(crate) const CHAR_LF: u8 = 0x0a;
+ /// Colon ':'
+ pub(crate) const CHAR_COLON: u8 = 0x3A;
+ 
+-/// Any printable character except hyphen-minus, as defined in the
+-/// 'labelchar' production in the RFC 7468 ABNF grammar
+-pub(crate) fn is_labelchar(char: u8) -> bool {
+-    matches!(char, 0x21..=0x2C | 0x2E..=0x7E)
+-}
+-
+ /// Does the provided byte match a character allowed in a label?
+-// TODO: allow hyphen-minus to match the 'label' production in the ABNF grammar
+-pub(crate) fn is_allowed_in_label(char: u8) -> bool {
+-    is_labelchar(char) || matches!(char, CHAR_HT | CHAR_SP)
++// TODO(tarcieri): relax this to match the RFC 7468 ABNF
++pub(crate) fn is_labelchar(char: u8) -> bool {
++    matches!(char, b'A'..=b'Z' | CHAR_HT | CHAR_SP)
+ }
+ 
+ /// Does the provided byte match the "WSP" ABNF production from Section 3?
+@@ -138,7 +132,8 @@ pub(crate) fn split_label(bytes: &[u8]) -> Option<(&str, &[u8])> {
+ 
+     for &char in bytes {
+         // Validate character
+-        if is_labelchar(char) {
++        // TODO(tarcieri): unify with `is_labelchar`/`validate_label`
++        if matches!(char, b'A'..=b'Z') {
+             last_was_wsp = false;
+         } else if char == b'-' {
+             // Possible start of encapsulation boundary delimiter
+@@ -173,7 +168,7 @@ pub(crate) fn validate_label(label: &[u8]) -> Result<()> {
+     let mut last_was_wsp = false;
+ 
+     for &char in label {
+-        if !is_allowed_in_label(char) {
++        if !is_labelchar(char) {
+             return Err(Error::Label);
+         }
+ 

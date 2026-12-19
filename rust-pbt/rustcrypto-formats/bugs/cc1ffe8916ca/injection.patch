@@ -1,0 +1,84 @@
+--- a/const-oid/src/encoder.rs
++++ b/const-oid/src/encoder.rs
+@@ -74,7 +74,10 @@ impl<const MAX_SIZE: usize> Encoder<MAX_SIZE> {
+                 self.cursor = 1;
+                 Ok(self)
+             }
+-            State::Body => self.encode_base128(arc),
++            State::Body => {
++                let nbytes = base128_len(arc) - 1;
++                self.encode_base128(arc, nbytes)
++            }
+         }
+     }
+ 
+@@ -92,28 +95,53 @@ impl<const MAX_SIZE: usize> Encoder<MAX_SIZE> {
+         Ok(ObjectIdentifier { ber })
+     }
+ 
+-    /// Encode base 128.
+-    const fn encode_base128(mut self, arc: Arc) -> Result<Self> {
+-        let nbytes = base128_len(arc);
+-        let end_pos = checked_add!(self.cursor, nbytes);
+-
+-        if end_pos > MAX_SIZE {
++    /// Encode a single byte of a Base 128 value.
++    const fn encode_base128(mut self, n: u32, remaining_len: usize) -> Result<Self> {
++        if self.cursor >= MAX_SIZE {
+             return Err(Error::Length);
+         }
+ 
+-        let mut i = 0;
+-        while i < nbytes {
+-            // TODO(tarcieri): use `?` when stable in `const fn`
+-            self.bytes[self.cursor] = match base128_byte(arc, i, nbytes) {
+-                Ok(byte) => byte,
+-                Err(e) => return Err(e),
+-            };
+-            self.cursor = checked_add!(self.cursor, 1);
+-            i = checked_add!(i, 1);
++        let mask = if remaining_len > 0 { 0b10000000 } else { 0 };
++        let (hi, lo) = split_hi_bits(n);
++        self.bytes[self.cursor] = hi | mask;
++        self.cursor = checked_add!(self.cursor, 1);
++
++        match remaining_len.checked_sub(1) {
++            Some(len) => self.encode_base128(lo, len),
++            None => Ok(self),
+         }
++    }
++}
+ 
+-        Ok(self)
++/// Split the highest 7-bits of an [`Arc`] from the rest of an arc.
++///
++/// Returns: `(hi, lo)`
++#[inline]
++const fn split_hi_bits(arc: Arc) -> (u8, Arc) {
++    if arc < 0x80 {
++        return (arc as u8, 0);
+     }
++
++    let hi_bit = match 32u32.checked_sub(arc.leading_zeros()) {
++        Some(bit) => bit,
++        None => unreachable!(),
++    };
++
++    let hi_bit_mod7 = hi_bit % 7;
++    let upper_bit_offset = if hi_bit > 0 && hi_bit_mod7 == 0 {
++        7
++    } else {
++        hi_bit_mod7
++    };
++
++    let upper_bit_pos = match hi_bit.checked_sub(upper_bit_offset) {
++        Some(bit) => bit,
++        None => unreachable!(),
++    };
++
++    let upper_bits = arc >> upper_bit_pos;
++    let lower_bits = arc ^ (upper_bits << upper_bit_pos);
++    (upper_bits as u8, lower_bits)
+ }
+ 
+ /// Compute the length of an arc when encoded in base 128.
