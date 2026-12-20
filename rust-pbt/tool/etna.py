@@ -406,7 +406,11 @@ def gate(name, ids=None):
     cap = int(os.environ.get("ETNA_GATE_MAX", "0"))
     recs = sorted(load_cands(t), key=lambda r: (not r.get("fixish", True), not r.get("oracle_names")))
     gated = sum(1 for r in recs if (t.st / "bugs" / r["id"] / "gate.json").exists())
+    t_end = time.time() + float(os.environ.get("ETNA_GATE_HOURS", "0") or 0) * 3600
     for rec in recs:
+        if os.environ.get("ETNA_GATE_HOURS") and time.time() > t_end:
+            print(name, "gate time cap reached", flush=True)
+            break
         if cap and gated >= cap and not (t.st / "bugs" / rec["id"] / "adapt.json").exists():
             continue
         bd = t.st / "bugs" / rec["id"]
@@ -449,7 +453,11 @@ def measure(name, seeds=(0,), only_strict=False):
     if t.meta.get("properties") == 0:
         print(name, "no property tests ran (unsupported framework version?); skipping measure")
         return
+    t_end = time.time() + float(os.environ.get("ETNA_MEASURE_HOURS", "0") or 0) * 3600
     for rec in load_cands(t):
+        if os.environ.get("ETNA_MEASURE_HOURS") and time.time() > t_end:
+            print(name, "measure time cap reached", flush=True)
+            break
         bd = t.st / "bugs" / rec["id"]
         g = jload(bd / "gate.json")
         if not g or g.get("gate") not in ("ran", "timeout"):

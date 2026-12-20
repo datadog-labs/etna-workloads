@@ -1,0 +1,92 @@
+--- a/src/modular/mul.rs
++++ b/src/modular/mul.rs
+@@ -175,8 +175,6 @@ pub(crate) const fn square_montgomery_form<const LIMBS: usize>(
+ /// `a` is in Montgomery form.
+ ///
+ /// This method is variable time in `n`.
+-///
+-/// Assumes `a` is fully reduced, i.e. `a < modulus`.
+ #[inline(always)]
+ pub(crate) const fn square_repeat_montgomery_form<const LIMBS: usize>(
+     a: &Uint<LIMBS>,
+@@ -194,23 +192,31 @@ pub(crate) const fn square_repeat_montgomery_form<const LIMBS: usize>(
+     let mut i = 0;
+     let mut out = *a;
+     let mut base;
++    let mut carry;
+ 
+-    while i != n {
++    loop {
+         (base, out) = (out, Uint::ZERO);
+-        let carry = montgomery_multiply_inner(
++        carry = montgomery_multiply_inner(
+             &base.limbs,
+             &base.limbs,
+             &mut out.limbs,
+             &modulus.as_ref().limbs,
+             mod_neg_inv,
+         );
+-        // Because `base < modulus` here, the raw product is below `2 * modulus` and a single
+-        // conditional subtraction suffices.
+-        out = out.try_sub_with_carry(carry, modulus.as_ref()).0;
+         i += 1;
++        if i == n {
++            break;
++        }
++        // intermediate results are in "Almost Montgomery form", which is <= Uint::MAX
++        // but may require the modulus to be subtracted twice.
++        out = out
++            .conditional_borrowing_sub(modulus.as_ref(), carry.is_nonzero())
++            .0;
+     }
+ 
+-    out
++    // correct for "Almost Montygomery form"
++    (out, carry) = out.try_sub_with_carry(carry, modulus.as_ref());
++    out.try_sub_with_carry(carry, modulus.as_ref()).0
+ }
+ 
+ #[cfg(test)]
+--- a/src/uint/sub.rs
++++ b/src/uint/sub.rs
+@@ -1,7 +1,9 @@
+ //! [`Uint`] subtraction operations.
+ 
+ use super::Uint;
+-use crate::{Checked, CheckedSub, CtOption, Limb, Sub, SubAssign, Wrapping, WrappingSub, word};
++use crate::{
++    Checked, CheckedSub, Choice, CtOption, Limb, Sub, SubAssign, Wrapping, WrappingSub, word,
++};
+ 
+ impl<const LIMBS: usize> Uint<LIMBS> {
+     /// Computes `self - (rhs + borrow)`, returning the result along with the new borrow.
+@@ -28,6 +30,29 @@ impl<const LIMBS: usize> Uint<LIMBS> {
+         (Self { limbs }, borrow)
+     }
+ 
++    /// Perform wrapping subtraction, returning the truthy value as the second element of
++    /// the tuple if an underflow has occurred.
++    #[inline]
++    #[must_use]
++    pub(crate) const fn conditional_borrowing_sub(
++        &self,
++        rhs: &Self,
++        choice: Choice,
++    ) -> (Self, Choice) {
++        let mut limbs = [Limb::ZERO; LIMBS];
++        let mask = Limb::select(Limb::ZERO, Limb::MAX, choice);
++        let mut borrow = Limb::ZERO;
++
++        let mut i = 0;
++        while i < LIMBS {
++            let masked_rhs = rhs.limbs[i].bitand(mask);
++            (limbs[i], borrow) = self.limbs[i].borrowing_sub(masked_rhs, borrow);
++            i += 1;
++        }
++
++        (Self { limbs }, borrow.lsb_to_choice())
++    }
++
+     /// Perform saturating subtraction, returning `ZERO` on underflow.
+     #[must_use]
+     pub const fn saturating_sub(&self, rhs: &Self) -> Self {
