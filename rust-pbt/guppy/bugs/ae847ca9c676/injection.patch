@@ -1,0 +1,125 @@
+--- a/target-spec/src/summaries.rs
++++ b/target-spec/src/summaries.rs
+@@ -223,81 +223,57 @@ impl TargetFeaturesSummary {
+ 
+ mod platform_impl {
+     use super::*;
+-    use serde::{
+-        Deserializer,
+-        de::{self, MapAccess, Visitor, value::MapAccessDeserializer},
+-    };
+-    use std::fmt;
++    use serde::Deserializer;
+ 
+     impl<'de> Deserialize<'de> for PlatformSummary {
+         fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+         where
+             D: Deserializer<'de>,
+         {
+-            deserializer.deserialize_any(PlatformSummaryVisitor)
+-        }
+-    }
+-
+-    // This is a hand-written visitor and not serde(untagged) for better error
+-    // messages.
+-    struct PlatformSummaryVisitor;
+-
+-    impl<'de> Visitor<'de> for PlatformSummaryVisitor {
+-        type Value = PlatformSummary;
+-
+-        fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+-            f.write_str("a platform (a triple string or a table with a `triple` key)")
+-        }
+-
+-        fn visit_str<E>(self, triple: &str) -> Result<Self::Value, E>
+-        where
+-            E: de::Error,
+-        {
+-            validate_triple(triple)?;
+-            Ok(PlatformSummary::new(triple))
+-        }
+-
+-        fn visit_map<A>(self, map: A) -> Result<Self::Value, A::Error>
+-        where
+-            A: MapAccess<'de>,
+-        {
+-            let PlatformSummaryTable {
+-                triple,
+-                custom_json,
+-                custom_cfg,
+-                target_features,
+-                flags,
+-            } = PlatformSummaryTable::deserialize(MapAccessDeserializer::new(map))?;
+-            validate_triple(&triple)?;
+-            Ok(PlatformSummary {
+-                triple,
+-                custom_json,
+-                custom_cfg,
+-                target_features,
+-                flags,
+-            })
+-        }
+-    }
+-
+-    fn validate_triple<E: de::Error>(triple: &str) -> Result<(), E> {
+-        if triple.is_empty() {
+-            return Err(E::custom("a platform triple cannot be empty"));
++            let d = PlatformSummaryDeserialize::deserialize(deserializer)?;
++            match d {
++                PlatformSummaryDeserialize::String(triple) => Ok(PlatformSummary {
++                    triple,
++                    custom_json: None,
++                    custom_cfg: None,
++                    target_features: TargetFeaturesSummary::default(),
++                    flags: BTreeSet::default(),
++                }),
++                PlatformSummaryDeserialize::Full {
++                    triple,
++                    custom_json,
++                    custom_cfg,
++                    target_features,
++                    flags,
++                } => Ok(PlatformSummary {
++                    triple,
++                    custom_json,
++                    custom_cfg,
++                    target_features,
++                    flags,
++                }),
++            }
+         }
+-        Ok(())
+     }
+ 
+     #[derive(Deserialize)]
+-    #[serde(rename_all = "kebab-case", deny_unknown_fields)]
+-    struct PlatformSummaryTable {
+-        triple: String,
+-        #[serde(default)]
+-        custom_json: Option<String>,
+-        #[serde(default)]
+-        custom_cfg: Option<String>,
+-        #[serde(default)]
+-        target_features: TargetFeaturesSummary,
+-        #[serde(default)]
+-        flags: BTreeSet<String>,
++    #[serde(untagged)]
++    enum PlatformSummaryDeserialize {
++        String(String),
++        #[serde(rename_all = "kebab-case")]
++        Full {
++            triple: String,
++            #[serde(default)]
++            custom_json: Option<String>,
++            #[serde(default)]
++            custom_cfg: Option<String>,
++            /// The target features used.
++            #[serde(default)]
++            target_features: TargetFeaturesSummary,
++            /// The flags enabled.
++            #[serde(skip_serializing_if = "BTreeSet::is_empty", default)]
++            flags: BTreeSet<String>,
++        },
+     }
+ }
+ 

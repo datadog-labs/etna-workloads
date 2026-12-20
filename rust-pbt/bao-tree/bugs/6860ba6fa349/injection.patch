@@ -1,0 +1,63 @@
+--- a/src/io/fsm.rs
++++ b/src/io/fsm.rs
+@@ -557,10 +557,7 @@ where
+     for item in tree.ranges_pre_order_chunks_iter_ref(ranges, 0) {
+         match item {
+             BaoChunk::Parent { node, .. } => {
+-                let (l_hash, r_hash) = outboard
+-                    .load(node)
+-                    .await?
+-                    .ok_or_else(|| EncodeError::missing_hash_pair(node))?;
++                let (l_hash, r_hash) = outboard.load(node).await?.unwrap();
+                 let pair = combine_hash_pair(&l_hash, &r_hash);
+                 encoded
+                     .write(&pair)
+@@ -667,10 +664,7 @@ where
+                 node,
+                 ..
+             } => {
+-                let (l_hash, r_hash) = outboard
+-                    .load(node)
+-                    .await?
+-                    .ok_or_else(|| EncodeError::missing_hash_pair(node))?;
++                let (l_hash, r_hash) = outboard.load(node).await?.unwrap();
+                 let actual = mode.parent_cv(&l_hash, &r_hash, is_root);
+                 let expected = stack.pop().unwrap();
+                 if actual != expected {
+--- a/src/io/mixed.rs
++++ b/src/io/mixed.rs
+@@ -138,9 +138,7 @@ where
+                     node,
+                     ..
+                 } => {
+-                    let (l_hash, r_hash) = outboard
+-                        .load(node)?
+-                        .ok_or_else(|| EncodeError::missing_hash_pair(node))?;
++                    let (l_hash, r_hash) = outboard.load(node)?.unwrap();
+                     let actual = mode.parent_cv(&l_hash, &r_hash, is_root);
+                     let expected = stack.pop().unwrap();
+                     if actual != expected {
+--- a/src/io/sync.rs
++++ b/src/io/sync.rs
+@@ -483,9 +483,7 @@ fn encode_ranges_impl<D: ReadAt + Size, O: Outboard, W: Write>(
+     for item in tree.ranges_pre_order_chunks_iter_ref(ranges, 0) {
+         match item {
+             BaoChunk::Parent { node, .. } => {
+-                let (l_hash, r_hash) = outboard
+-                    .load(node)?
+-                    .ok_or_else(|| EncodeError::missing_hash_pair(node))?;
++                let (l_hash, r_hash) = outboard.load(node)?.unwrap();
+                 let pair = combine_hash_pair(&l_hash, &r_hash);
+                 encoded
+                     .write_all(&pair)
+@@ -578,9 +576,7 @@ fn encode_ranges_validated_impl<D: ReadAt, O: Outboard, W: Write>(
+                 node,
+                 ..
+             } => {
+-                let (l_hash, r_hash) = outboard
+-                    .load(node)?
+-                    .ok_or_else(|| EncodeError::missing_hash_pair(node))?;
++                let (l_hash, r_hash) = outboard.load(node)?.unwrap();
+                 let actual = mode.parent_cv(&l_hash, &r_hash, is_root);
+                 let expected = stack.pop().unwrap();
+                 if actual != expected {

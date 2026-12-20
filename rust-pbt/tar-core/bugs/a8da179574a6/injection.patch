@@ -1,0 +1,27 @@
+--- a/src/parse.rs
++++ b/src/parse.rs
+@@ -1006,20 +1006,14 @@ impl Parser {
+         let content_end = content_start + size as usize;
+         let mut data: &'a [u8] = &input[content_start..content_end];
+ 
+-        // Truncate GNU long name/link content at the first NUL byte.
+-        //
+-        // The GNU tar format specifies that LongName/LongLink content is a
+-        // NUL-terminated C string.  Stopping at the first NUL (not just
+-        // stripping a trailing one) is correct: content that is padded with
+-        // zeros to fill a block boundary, or that has an embedded NUL due to
+-        // archive corruption or overlay, should not contribute bytes to the
+-        // path beyond the terminator.  This matches what GNU tar, Python
+-        // tarfile, and Go archive/tar all do.
++        // Strip trailing null for GNU long name/link
+         if matches!(
+             kind,
+             ExtensionKind::GnuLongName | ExtensionKind::GnuLongLink
+         ) {
+-            data = crate::truncate_null(data);
++            if let Some(trimmed) = data.strip_suffix(&[0]) {
++                data = trimmed;
++            }
+             self.limits.check_path_len(data.len())?;
+         }
+ 

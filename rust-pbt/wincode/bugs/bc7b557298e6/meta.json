@@ -1,0 +1,38 @@
+{
+  "id": "bc7b557298e6",
+  "fix_commit": "bc7b557298e6ee0af1ef93728c66445f08ed8e31",
+  "fix_date": "2026-05-14",
+  "fix_subject": "fix(io): ensure Vec<u8> and Cursor<Vec<u8>> don't expose uninit mem (#312)",
+  "reports": [
+    "312"
+  ],
+  "fixed_in_release": "wincode-derive@v0.4.5",
+  "provenance": "verbatim",
+  "tier": "strict",
+  "kind": "bug",
+  "symptom": "crash_or_ub",
+  "summary": "Writing to Vec<u8>/Cursor<Vec<u8>> at a position past the current length (including via trusted writers) could expose uninitialized spare-capacity memory in the gap, and finish() could set_len over uninitialized bytes, instead of zero-filling the gap and only extending length over initialized data.",
+  "injected_files": [
+    "wincode/src/io/cursor.rs",
+    "wincode/src/io/std_write.rs",
+    "wincode/src/io/vec.rs"
+  ],
+  "fix_impl_files": [
+    "wincode/src/io/cursor.rs",
+    "wincode/src/io/std_write.rs",
+    "wincode/src/io/vec.rs"
+  ],
+  "locality": "subset",
+  "oracle_tests": [
+    "src/lib.rs::io::cursor::tests::cursor_vec_finish_does_not_extend_len",
+    "src/lib.rs::io::cursor::tests::cursor_vec_trusted_write_zero_fills_gap",
+    "src/lib.rs::io::cursor::tests::cursor_vec_write_zero_fills_gap",
+    "src/lib.rs::io::std_write::tests::cursor_vec_trusted_does_not_extend_len_before_write",
+    "src/lib.rs::io::vec::tests::vec_trusted_writer_does_not_extend_len_before_write",
+    "src/lib.rs::io::vec::tests::vec_trusted_writer_extends_len_only_for_written_bytes",
+    "src/lib.rs::schema::tests::test_static_tuple_write_error_leaves_only_initialized_prefix"
+  ],
+  "fix_subject_fix_like": true,
+  "apply_mode": "exact",
+  "pbt_catches": false
+}

@@ -1,0 +1,347 @@
+--- a/fixtures/workspace/weak-features/collbuild/src/lib.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-
+--- a/fixtures/workspace/weak-features/collreq/src/lib.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-
+--- a/fixtures/workspace/weak-features/collwin/src/lib.rs
++++ /dev/null
+@@ -1 +0,0 @@
+-
+--- a/guppy/src/graph/feature/build.rs
++++ b/guppy/src/graph/feature/build.rs
+@@ -69,16 +69,10 @@ impl FeatureGraphBuildState {
+     }
+ 
+     pub(super) fn add_named_feature_edges(&mut self, metadata: PackageMetadata<'_>) {
+-        // A dependency name can map to more than one link in a few different
+-        // scenarios. See guppy/tests/graph-tests/dep_name_collision.rs for more
+-        // information, including examples.
+-        let mut dep_name_to_links: AHashMap<&str, SmallVec<[PackageLink<'_>; 1]>> = AHashMap::new();
+-        for link in metadata.direct_links() {
+-            dep_name_to_links
+-                .entry(link.dep_name())
+-                .or_default()
+-                .push(link);
+-        }
++        let dep_name_to_link: AHashMap<_, _> = metadata
++            .direct_links()
++            .map(|link| (link.dep_name(), link))
++            .collect();
+ 
+         metadata
+             .named_features_full()
+@@ -92,7 +86,7 @@ impl FeatureGraphBuildState {
+                             metadata,
+                             from_feature,
+                             feature_dep,
+-                            &dep_name_to_links,
++                            &dep_name_to_link,
+                         )
+                     })
+                     // The flat_map above holds an &mut reference to self, which is why it needs to
+@@ -110,7 +104,7 @@ impl FeatureGraphBuildState {
+         metadata: PackageMetadata<'_>,
+         from_named_feature: &str,
+         feature_dep: &NamedFeatureDep,
+-        dep_name_to_links: &AHashMap<&str, SmallVec<[PackageLink<'_>; 1]>>,
++        dep_name_to_link: &AHashMap<&str, PackageLink>,
+     ) -> SmallVec<[(FeatureNode, FeatureEdge); 3]> {
+         let from_label = FeatureLabel::Named(from_named_feature);
+         let mut nodes_edges: SmallVec<[(FeatureNode, FeatureEdge); 3]> = SmallVec::new();
+@@ -121,41 +115,32 @@ impl FeatureGraphBuildState {
+                 feature,
+                 weak,
+             } => {
+-                if let Some(links) = dep_name_to_links.get(dep_name.as_ref()) {
+-                    // A cross-package edge lands on a different node per link,
+-                    // so emit one per link.
+-                    //
+-                    // If the dependency is weak, each link with optional
+-                    // declarations also gets its own weak index.
+-                    for link in links {
+-                        let slash = if *weak {
+-                            self.make_weak_slash_impl(&metadata, link)
+-                        } else {
+-                            SlashForm::Strong
+-                        };
+-
+-                        // Dependency from (`main`, `a`) to (`dep`, `foo`).
+-                        if let Some(cross_node) = self.make_named_feature_node(
+-                            &metadata,
+-                            from_label,
+-                            &link.to(),
+-                            FeatureLabel::Named(feature.as_ref()),
+-                            true,
+-                        ) {
+-                            // This is a cross-package link. The
+-                            // platform-specific requirements still apply, so
+-                            // grab them from the PackageLink.
+-                            nodes_edges.push((
+-                                cross_node,
+-                                Self::make_named_feature_cross_edge(link, slash),
+-                            ));
+-                        };
+-                    }
+-
+-                    // If any link corresponding to this name has an optional
+-                    // declaration, it is implicitly activated wherever one of
+-                    // those (across all links) applies, e.g. from (`main`, `a`)
+-                    // to (`main`, `dep:dep`).
++                if let Some(link) = dep_name_to_link.get(dep_name.as_ref()) {
++                    let slash = if *weak {
++                        self.make_weak_slash_impl(&metadata, link)
++                    } else {
++                        SlashForm::Strong
++                    };
++
++                    // Dependency from (`main`, `a`) to (`dep`, `foo`)
++                    if let Some(cross_node) = self.make_named_feature_node(
++                        &metadata,
++                        from_label,
++                        &link.to(),
++                        FeatureLabel::Named(feature.as_ref()),
++                        true,
++                    ) {
++                        // This is a cross-package link. The platform-specific
++                        // requirements still apply, so grab them from the
++                        // PackageLink.
++                        nodes_edges
++                            .push((cross_node, Self::make_named_feature_cross_edge(link, slash)));
++                    };
++
++                    // If the package is present as an optional dependency, it is
++                    // implicitly activated by the feature, but only where one
++                    // of its optional declarations applies:
++                    // from (`main`, `a`) to (`main`, `dep:dep`)
+                     //
+                     // But this is skipped for weak `dep?/foo`, which never
+                     // activates `dep:dep`. If we stored these kinds of edges,
+@@ -165,10 +150,7 @@ impl FeatureGraphBuildState {
+                     // cross edge above is sufficient on its own.
+                     if !*weak
+                         && let Some(optional) =
+-                            EnabledLink::new(Self::make_merged_conditional_link_impl(
+-                                links,
+-                                Self::make_optional_conditional_link_impl,
+-                            ))
++                            EnabledLink::new(Self::make_optional_conditional_link_impl(link))
+                     {
+                         if let Some(same_node) = self.make_named_feature_node(
+                             &metadata,
+@@ -237,13 +219,12 @@ impl FeatureGraphBuildState {
+                     &metadata,
+                     FeatureLabel::OptionalDependency(dep_name.as_ref()),
+                     true,
+-                ) && let Some(links) = dep_name_to_links.get(dep_name.as_ref())
++                ) && let Some(link) = dep_name_to_link.get(dep_name.as_ref())
+                 {
+                     nodes_edges.push((
+                         same_node,
+-                        FeatureEdge::NamedFeatureDepColon(Self::make_merged_conditional_link_impl(
+-                            links,
+-                            Self::make_full_conditional_link_impl,
++                        FeatureEdge::NamedFeatureDepColon(Self::make_full_conditional_link_impl(
++                            link,
+                         )),
+                     ));
+                 }
+@@ -296,9 +277,9 @@ impl FeatureGraphBuildState {
+     ///
+     /// A link (`from`, `a`) to (`dep`, `foo`) is created.
+     ///
+-    /// If any link for `dep` has an optional declaration and the reference is
+-    /// not weak, the edge (`from`, `a`) to (`from`, `dep`) is also a
+-    /// `NamedFeatureWithSlash` edge, created by `make_same_package_slash_edge`.
++    /// If `dep` is optional and the reference is not weak, the edge (`from`, `a`)
++    /// to (`from`, `dep`) is also a `NamedFeatureWithSlash` edge, created by
++    /// `make_same_package_slash_edge`.
+     fn make_named_feature_cross_edge(link: &PackageLink<'_>, slash: SlashForm) -> FeatureEdge {
+         // This edge is enabled if the feature is enabled, which means the union of (required,
+         // optional) build conditions.
+@@ -311,8 +292,6 @@ impl FeatureGraphBuildState {
+     /// Creates the edge (`from`, `a`) to (`from`, `dep:dep`) or (`from`, `dep`)
+     /// for a non-weak `dep/foo`. Cargo only activates these through the
+     /// optional declarations of `dep`, so `optional` covers just those.
+-    /// (`optional` does cover the optional declarations across every link for
+-    /// the dependency name, though.)
+     fn make_same_package_slash_edge(optional: &EnabledLink) -> FeatureEdge {
+         FeatureEdge::NamedFeatureWithSlash {
+             link: optional.get().clone(),
+@@ -320,12 +299,9 @@ impl FeatureGraphBuildState {
+         }
+     }
+ 
+-    /// Returns [`SlashForm::Strong`] if the dependency link has no optional
+-    /// declarations. In that case, `foo?/b` behaves like `foo/b`, so modeling
++    /// Returns [`SlashForm::Strong`] if the dependency has no optional
++    /// declarations -- in that case, `foo?/b` behaves like `foo/b`, so modeling
+     /// weak dependencies isn't required.
+-    ///
+-    /// Otherwise, returns [`SlashForm::Weak`] and registers a weak index
+-    /// released by `dep:foo`.
+     fn make_weak_slash_impl(
+         &mut self,
+         metadata: &PackageMetadata<'_>,
+@@ -376,20 +352,6 @@ impl FeatureGraphBuildState {
+         })
+     }
+ 
+-    /// Creates a conditional link for each link in `links`, and unions them.
+-    ///
+-    /// `links` must be non-empty.
+-    fn make_merged_conditional_link_impl<'g>(
+-        links: &[PackageLink<'g>],
+-        make_link: impl Fn(&PackageLink<'g>) -> ConditionalLinkImpl,
+-    ) -> ConditionalLinkImpl {
+-        links
+-            .iter()
+-            .map(make_link)
+-            .reduce(ConditionalLinkImpl::union)
+-            .expect("links is non-empty")
+-    }
+-
+     fn make_conditional_link_impl<'g>(
+         link: &PackageLink<'g>,
+         declarations: LinkDeclarations,
+--- a/guppy/src/graph/feature/graph_impl.rs
++++ b/guppy/src/graph/feature/graph_impl.rs
+@@ -892,8 +892,7 @@ impl<'g> ConditionalLink<'g> {
+     /// method is the way to tell them apart. The link is followed if the
+     /// visitor accepts either one.
+     ///
+-    /// If `foo` has no required declarations for this package, the required
+-    /// link is skipped.
++    /// If `foo` has no required declarations, the required link is skipped.
+     /// When each link is offered depends on the query's direction; see
+     /// [`FeatureLinkVisitor::visit_link`].
+     ///
+@@ -905,8 +904,7 @@ impl<'g> ConditionalLink<'g> {
+     /// For other kinds of links, the return value is fixed:
+     ///
+     /// * A link from a feature with `foo/std` to `foo`'s `std` feature is
+-    ///   `Unsplit`, since `foo/std` applies to every declaration of `foo` that
+-    ///   resolves to that package.
++    ///   `Unsplit`, since `foo/std` applies to every declaration of `foo`.
+     /// * A link from a feature with `foo/std` to `dep:foo`, or to a feature
+     ///   named `foo` in the same package, is `Optional`, since only optional
+     ///   declarations of `foo` activate these.
+@@ -924,8 +922,9 @@ impl<'g> ConditionalLink<'g> {
+ 
+     /// Returns the `PackageLink`s this `ConditionalLink` was derived from.
+     ///
+-    /// This is usually one link, but in some circumstances a single name can
+-    /// resolve to several packages. For example, consider this `Cargo.toml`:
++    /// This is usually one link, but a `package = "..."` rename can make one
++    /// dependency name resolve to several packages. For example, consider this
++    /// `Cargo.toml`:
+     ///
+     /// ```toml
+     /// [package]
+@@ -950,15 +949,9 @@ impl<'g> ConditionalLink<'g> {
+     ///   dependency name, so this method returns both `main -> serde_core` and
+     ///   `main -> serde`. The link's platform status is the union of theirs.
+     /// * `main/serde -> serde_core/std`, from `serde/std`. This method returns
+-    ///   only `main -> serde_core`.
++    ///   just `main -> serde_core`.
+     /// * `main/serde -> serde/std`, also from `serde/std`. This method returns
+-    ///   only `main -> serde`.
+-    ///
+-    /// A link that covers only some declarations (see
+-    /// [`declarations`](Self::declarations)) omits packages with none of those
+-    /// declarations. For example, a link from `foo/std` to `dep:foo` covers
+-    /// only optional declarations, so it omits a package that is only ever a
+-    /// required dependency named `foo`.
++    ///   just `main -> serde`.
+     ///
+     /// The order in which links are returned is unspecified.
+     pub fn package_links(&self) -> impl ExactSizeIterator<Item = PackageLink<'g>> + 'g {
+@@ -1179,15 +1172,15 @@ pub enum SlashForm {
+     /// is enabled. There are three ways to get here:
+     ///
+     /// * The feature is written without the `?`, as `a = ["foo/b"]`.
+-    /// * It is written as `foo?/b`, but `foo` has no optional declarations for
+-    ///   this package, so `foo?/b` means the same as `foo/b` here.
++    /// * It is written as `foo?/b`, but `foo` has no optional declarations, so
++    ///   `foo?/b` means the same as `foo/b`.
+     /// * `a` has both forms, as in `a = ["foo?/b", "foo/b"]`. Both map to the
+     ///   same edge, and the non-weak form wins.
+     Strong,
+ 
+-    /// The weak form, `a = ["foo?/b"]`, on a package that `foo` has at least
+-    /// one optional declaration for. For those declarations, the feature only
+-    /// applies once `foo` is activated.
++    /// The weak form, `a = ["foo?/b"]`, on a dependency that has at least one
++    /// optional declaration. For those declarations, the feature only applies
++    /// once `foo` is activated.
+     Weak(Box<WeakSlashImpl>),
+ }
+ 
+@@ -1196,11 +1189,10 @@ pub enum SlashForm {
+ #[derive(Clone, Debug)]
+ #[doc(hidden)]
+ pub struct WeakSlashImpl {
+-    /// The half covering the link's required declarations. Absent if there are
+-    /// no required declarations.
++    /// The half covering `foo`'s required declarations, absent if it has none.
+     pub(super) required: Option<EnabledLink>,
+ 
+-    /// The half covering the link's optional declarations. Always present: an
++    /// The half covering `foo`'s optional declarations. Always present: an
+     /// edge with no optional declarations is [`SlashForm::Strong`].
+     pub(super) optional: EnabledLink,
+ 
+@@ -1244,34 +1236,6 @@ impl ConditionalLinkImpl {
+     pub(super) fn is_never(&self) -> bool {
+         self.normal.is_never() && self.build.is_never() && self.dev.is_never()
+     }
+-
+-    /// Unions two links for the same dependency name.
+-    ///
+-    /// A link that is never enabled contributes nothing, including its package
+-    /// edges, so [`ConditionalLink::package_links`] omits it.
+-    pub(super) fn union(mut self, other: Self) -> Self {
+-        debug_assert_eq!(
+-            self.declarations, other.declarations,
+-            "unioned links cover the same declarations"
+-        );
+-        if other.is_never() {
+-            return self;
+-        }
+-        if self.is_never() {
+-            return other;
+-        }
+-        for edge_ix in other.package_edge_ixs.iter() {
+-            debug_assert!(
+-                !self.package_edge_ixs.0.contains(&edge_ix),
+-                "unioned links have distinct package edges"
+-            );
+-        }
+-        self.package_edge_ixs.0.extend(other.package_edge_ixs.0);
+-        self.normal.extend(&other.normal);
+-        self.build.extend(&other.build);
+-        self.dev.extend(&other.dev);
+-        self
+-    }
+ }
+ 
+ /// The declarations of a dependency that a [`ConditionalLink`] was derived
+--- a/guppy/src/graph/feature/weak.rs
++++ b/guppy/src/graph/feature/weak.rs
+@@ -4,10 +4,10 @@
+ //! Support for weak features.
+ //!
+ //! A weak feature such as `a = ["foo?/std"]` is a single edge in the feature
+-//! graph for each package `foo` resolves to (usually one), but Cargo applies
+-//! it to each declaration of `foo` separately. guppy models that by splitting
+-//! each edge's link into two halves, and running the traversal through the
+-//! buffered edge filter in [`crate::petgraph_support::dfs`]:
++//! graph, but Cargo applies it to each declaration of `foo` separately. guppy
++//! models that by splitting the edge's link into two halves, and running the
++//! traversal through the buffered edge filter in
++//! [`crate::petgraph_support::dfs`]:
+ //!
+ //! * The half covering `foo`'s required declarations is offered to the visitor
+ //!   as soon as the edge is reached. It is absent if `foo` has no required

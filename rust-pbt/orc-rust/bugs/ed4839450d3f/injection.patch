@@ -1,0 +1,36 @@
+--- a/src/encoding/integer/mod.rs
++++ b/src/encoding/integer/mod.rs
+@@ -23,8 +23,7 @@ use std::{
+     ops::{BitOrAssign, ShlAssign},
+ };
+ 
+-use num::traits::{CheckedShl, WrappingAdd};
+-use num::{PrimInt, Signed};
++use num::{traits::CheckedShl, PrimInt, Signed};
+ use rle_v1::RleV1Decoder;
+ use rle_v2::RleV2Decoder;
+ use snafu::ResultExt;
+@@ -115,7 +114,7 @@ impl EncodingSign for UnsignedEncoding {
+     }
+ }
+ 
+-pub trait VarintSerde: PrimInt + CheckedShl + BitOrAssign + Signed + WrappingAdd {
++pub trait VarintSerde: PrimInt + CheckedShl + BitOrAssign + Signed {
+     const BYTE_SIZE: usize;
+ 
+     /// Calculate the minimum bit size required to represent this value, by truncating
+--- a/src/encoding/integer/rle_v2/patched_base.rs
++++ b/src/encoding/integer/rle_v2/patched_base.rs
+@@ -119,9 +119,9 @@ pub fn read_patched_base<N: NInt, R: Read, S: EncodingSign>(
+             let patch_bits = N::from_i64(patch_bits);
+             let patched_value = *value | patch_bits;
+ 
+-            // The specification does not mention wrapping, but this is consistent at least
+-            // with the C++ reader and writer and the Java reader
+-            *value = patched_value.wrapping_add(&base);
++            *value = patched_value.checked_add(&base).context(OutOfSpecSnafu {
++                msg: "over/underflow when decoding patched base integer",
++            })?;
+ 
+             patch_index += 1;
+ 

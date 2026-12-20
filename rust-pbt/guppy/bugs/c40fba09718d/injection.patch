@@ -1,0 +1,118 @@
+--- a/tools/cargo-hakari/src/command.rs
++++ b/tools/cargo-hakari/src/command.rs
+@@ -62,19 +62,11 @@ pub struct Args {
+ }
+ 
+ impl Args {
+-    /// Initializes output.
+-    ///
+-    /// Call this once at the start of the process. Panics if already
+-    /// initialized.
+-    pub fn init_output(&self) -> OutputContext {
+-        self.global.output.init()
+-    }
+-
+     /// Executes the command.
+     ///
+     /// Returns the exit status, or an error on failure.
+-    pub fn exec(self, output: OutputContext) -> Result<i32> {
+-        self.command.exec(output)
++    pub fn exec(self) -> Result<i32> {
++        self.command.exec(self.global.output)
+     }
+ }
+ 
+@@ -118,7 +110,8 @@ enum Command {
+ }
+ 
+ impl Command {
+-    fn exec(self, output: OutputContext) -> Result<i32> {
++    fn exec(self, output: OutputOpts) -> Result<i32> {
++        let output = output.init();
+         let mut metadata_command = MetadataCommand::new();
+         metadata_command.cargo_path(cargo_program());
+         let package_graph = metadata_command
+--- a/tools/cargo-hakari/src/errors.rs
++++ b/tools/cargo-hakari/src/errors.rs
+@@ -9,6 +9,7 @@ use hakari::{
+     summaries::HakariConfig,
+ };
+ use indenter::{Format, indented};
++use log::error;
+ use owo_colors::OwoColorize;
+ use std::{
+     error::Error,
+@@ -205,11 +206,8 @@ impl ExpectedError {
+         }
+     }
+ 
+-    /// Displays the error to stderr.
+-    ///
+-    /// This is not subject to `RUST_LOG` and is always displayed.
+     pub fn display_to_stderr(&self, output: &OutputContext) {
+-        output.display_fatal_error(self.report(&output.styles));
++        error!("{}", self.report(&output.styles));
+     }
+ 
+     fn report<'a>(&'a self, styles: &'a Styles) -> ErrorReport<'a> {
+--- a/tools/cargo-hakari/src/main.rs
++++ b/tools/cargo-hakari/src/main.rs
+@@ -36,12 +36,5 @@ fn main() -> Result<()> {
+     let _ = enable_ansi_support::enable_ansi_support();
+ 
+     let args = Args::parse_from(args());
+-    let output = args.init_output();
+-    match args.exec(output.clone()) {
+-        Ok(code) => std::process::exit(code),
+-        Err(error) => {
+-            error.display_to_stderr(&output);
+-            std::process::exit(error.process_exit_code())
+-        }
+-    }
++    std::process::exit(args.exec()?)
+ }
+--- a/tools/cargo-hakari/src/output.rs
++++ b/tools/cargo-hakari/src/output.rs
+@@ -3,12 +3,12 @@
+ 
+ use clap::{Parser, ValueEnum};
+ use env_logger::fmt::Formatter;
+-use log::{Level, LevelFilter, Log, Record};
++use log::{Level, LevelFilter, Record};
+ use owo_colors::{OwoColorize, Style};
+-use std::{env, fmt, io::Write, sync::Arc};
++use std::{io::Write, sync::Arc};
+ use supports_color::Stream;
+ 
+-#[derive(Clone, Copy, Debug, Parser)]
++#[derive(Debug, Parser)]
+ #[must_use]
+ pub(crate) struct OutputOpts {
+     /// Suppress output
+@@ -87,26 +87,6 @@ pub struct OutputContext {
+     pub(crate) styles: Arc<Styles>,
+ }
+ 
+-impl OutputContext {
+-    pub(crate) fn display_fatal_error(&self, report: impl fmt::Display) {
+-        // Build our own logger to ensure that RUST_LOG doesn't affect this.
+-        let mut builder = env_logger::Builder::new();
+-        if let Ok(write_style) = env::var(env_logger::DEFAULT_WRITE_STYLE_ENV) {
+-            builder.parse_write_style(&write_style);
+-        }
+-        let logger = builder
+-            .filter_level(LevelFilter::Error)
+-            .format(format_fn)
+-            .build();
+-        logger.log(
+-            &Record::builder()
+-                .level(Level::Error)
+-                .args(format_args!("{report}"))
+-                .build(),
+-        );
+-    }
+-}
+-
+ fn format_fn(f: &mut Formatter, record: &Record<'_>) -> std::io::Result<()> {
+     match record.level() {
+         Level::Error => writeln!(

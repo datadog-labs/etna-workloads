@@ -1,0 +1,29 @@
+--- a/wincode/src/io/std_read.rs
++++ b/wincode/src/io/std_read.rs
+@@ -62,19 +62,17 @@ unsafe impl<R: Read + ?Sized> Reader<'_> for BufReader<R> {
+ 
+ #[inline]
+ fn cursor_advance(cursor: &mut Cursor<impl AsRef<[u8]>>, n: usize) -> ReadResult<&[u8]> {
+-    let inner_len = cursor.get_ref().as_ref().len();
+-    let pos = usize::try_from(cursor.position())
+-        .unwrap_or(usize::MAX)
+-        .min(inner_len);
++    let Ok(pos) = usize::try_from(cursor.position()) else {
++        return Err(read_size_limit(usize::MAX));
++    };
++
++    let inner = cursor.get_ref().as_ref();
+     let next_pos = pos.saturating_add(n);
+-    if next_pos > inner_len {
++    if next_pos > inner.len() {
+         return Err(read_size_limit(n));
+     }
+ 
+-    if n != 0 {
+-        cursor.set_position(next_pos as u64);
+-    }
+-
++    cursor.set_position(next_pos as u64);
+     let inner = cursor.get_ref().as_ref();
+     Ok(&inner[pos..next_pos])
+ }
