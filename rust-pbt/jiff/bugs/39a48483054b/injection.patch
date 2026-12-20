@@ -1,0 +1,30 @@
+--- a/crates/jiff/src/zoned.rs
++++ b/crates/jiff/src/zoned.rs
+@@ -4719,22 +4719,15 @@ impl<'a> ZonedDateTimeDifference<'a> {
+                 .to_zoned_datetime(tz.clone())
+                 .context(E::ConvertIntermediateDatetime)
+         };
+-        let mut zmid = to_intermediate(end_date)?;
+-        // A gap can move the intermediate clock time to or past the end's
+-        // clock time, making an extra calendar day appear to fit. In that case,
+-        // borrow a day based on the original clock times. Otherwise use the
+-        // instants, since clock times alone can have the opposite order in a
+-        // fold.
+-        let gap_masks_day_correction = zmid.datetime()
+-            != end_date.to_datetime(dt1.time())
+-            && Sign::from_ordinals(zdt2.time(), dt1.time()) == -sign;
++        // Only borrow a day when the intermediate timestamp passes the end.
++        // Clock times alone can have the opposite order during a fold.
+         // The initial clock-time difference is less than 24h. Offsets are
+         // bounded by +/-25:59:59, so their difference is less than 52h, even
+         // when resolving a gap. Four 24h date corrections cover 96h, exceeding
+         // the combined 76h bound in either direction.
+-        for correction in 0..4 {
+-            let borrow_for_gap = correction == 0 && gap_masks_day_correction;
+-            if !borrow_for_gap && Sign::from_ordinals(zdt2, &zmid) != -sign {
++        let mut zmid = to_intermediate(end_date)?;
++        for _ in 0..4 {
++            if Sign::from_ordinals(zdt2, &zmid) != -sign {
+                 break;
+             }
+             end_date = end_date

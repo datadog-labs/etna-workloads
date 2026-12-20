@@ -1,0 +1,54 @@
+--- a/crates/jiff/src/span.rs
++++ b/crates/jiff/src/span.rs
+@@ -6860,7 +6860,7 @@ impl Nudge {
+         let rounded_relative_end = if beyond_day_nanos.is_zero()
+             || beyond_day_nanos.sign() == sign
+         {
+-            day_delta = sign.as_i32();
++            day_delta += 1;
+             rounded_time_nanos = increment.round(mode, beyond_day_nanos)?;
+             relative1 + rounded_time_nanos
+         } else {
+@@ -6991,12 +6991,15 @@ fn unit_start_and_end(
+     let span_amount = span.try_unit(unit, amount)?;
+     let relative0 = relative.measure_endpoint(span)?;
+     let relative1 = relative.measure_endpoint(span_amount)?;
+-    // A skipped day can make these equal. For example, adding -1 day to
+-    // 2011-12-31 in Pacific/Apia resolves forward to the same timestamp.
+-    // Rounding and totaling need a non-zero interval to measure progress.
+-    if relative0 == relative1 {
+-        return Err(Error::from(E::ZeroLengthUnit { unit }));
+-    }
++    // This assertion gives better failure modes to what would otherwise be
++    // subtle errors downstream if the durations returned here were equivalent.
++    // It would imply that the physical time duration between them is zero,
++    // and thus adding two spans---where one is strictly bigger/smaller than
++    // the other---would produce identical timestamps.
++    assert_ne!(
++        relative0, relative1,
++        "adding different spans should produce different timestamps"
++    );
+     Ok((relative0, relative1))
+ }
+ 
+--- a/crates/jiff/src/zoned.rs
++++ b/crates/jiff/src/zoned.rs
+@@ -2816,15 +2816,11 @@ impl ZonedDateTime {
+         other: A,
+     ) -> Result<Span, Error> {
+         let args: ZonedDateTimeDifference = other.into();
+-        let span = args.until_with_largest_unit(self)?;
++        let span = -args.until_with_largest_unit(self)?;
+         if args.rounding_may_change_span() {
+-            // Keep calendar arithmetic in the direction from self to other.
+-            // Negating before rounding can measure a different calendar day,
+-            // including one skipped entirely by a time zone transition.
+-            span.round(args.round.negate_rounding_mode().relative(self))
+-                .map(|span| -span)
++            span.round(args.round.relative(self))
+         } else {
+-            Ok(-span)
++            Ok(span)
+         }
+     }
+ 

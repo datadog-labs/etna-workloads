@@ -1,0 +1,27 @@
+--- a/crates/jiff/src/span.rs
++++ b/crates/jiff/src/span.rs
+@@ -6651,18 +6651,13 @@ impl Nudge {
+         assert!(increment.unit() <= Unit::Day);
+ 
+         let sign = balanced.get_sign();
+-        // Preserve weeks while rounding the remaining days and time, just as
+-        // months and years are preserved. Defer any week carry to `bubble`.
+-        let balanced_nanos = balanced.weeks(0).to_invariant_duration();
++        let balanced_nanos = balanced.to_invariant_duration();
+         let rounded_nanos = increment.round(mode, balanced_nanos)?;
+-        let span = Span::from_invariant_duration(
+-            largest.min(Unit::Day),
+-            rounded_nanos,
+-        )
+-        .context(E::ConvertNanoseconds { unit: largest })?
+-        .years(balanced.get_years())
+-        .months(balanced.get_months())
+-        .weeks(balanced.get_weeks());
++        let span = Span::from_invariant_duration(largest, rounded_nanos)
++            .context(E::ConvertNanoseconds { unit: largest })?
++            .years(balanced.get_years())
++            .months(balanced.get_months())
++            .weeks(balanced.get_weeks());
+ 
+         let diff_nanos = rounded_nanos - balanced_nanos;
+         let diff_days =

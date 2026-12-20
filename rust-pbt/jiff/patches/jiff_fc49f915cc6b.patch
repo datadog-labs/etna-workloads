@@ -1,0 +1,110 @@
+--- a/crates/jiff/src/fmt/offset.rs
++++ b/crates/jiff/src/fmt/offset.rs
+@@ -104,7 +104,6 @@ from [Temporal's hybrid grammar].
+ use jcore::{bounds::Sign, constants as c};
+ 
+ use crate::{
+-    SignedDuration,
+     error::{Error, ErrorContext, fmt::offset::Error as E},
+     fmt::{
+         Parsed,
+@@ -128,18 +127,6 @@ pub(crate) struct ParsedOffset {
+ }
+ 
+ impl ParsedOffset {
+-    /// Returns the exact duration when the offset contains fractional seconds.
+-    pub(crate) fn fractional_duration(&self) -> Option<SignedDuration> {
+-        let ParsedOffsetKind::Numeric(ref numeric) = self.kind else {
+-            return None;
+-        };
+-        let nanos = numeric.nanoseconds.filter(|&nanos| nanos != 0)?;
+-        Some(SignedDuration::new(
+-            i64::from(numeric.sign * numeric.whole_seconds()),
+-            numeric.sign * nanos,
+-        ))
+-    }
+-
+     /// Convert a parsed offset into a Jiff offset.
+     ///
+     /// If the offset was parsed from a Zulu designator, then the offset
+@@ -236,19 +223,19 @@ struct Numeric {
+ }
+ 
+ impl Numeric {
+-    fn whole_seconds(&self) -> i32 {
+-        i32::from(self.hours) * c::SECS_PER_HOUR_32
+-            + i32::from(self.minutes.unwrap_or(0)) * c::SECS_PER_MIN_32
+-            + i32::from(self.seconds.unwrap_or(0))
+-    }
+-
+     /// Convert a parsed numeric offset into a Jiff offset.
+     ///
+     /// This does rounding based on the fractional nanosecond part. As a
+     /// result, if the parsed value would be rounded to a value not in bounds
+     /// for a Jiff offset, this returns an error.
+     fn to_offset(&self) -> Result<Offset, Error> {
+-        let mut seconds = self.whole_seconds();
++        let mut seconds = i32::from(self.hours) * c::SECS_PER_HOUR_32;
++        if let Some(part_minutes) = self.minutes {
++            seconds += i32::from(part_minutes) * c::SECS_PER_MIN_32;
++        }
++        if let Some(part_seconds) = self.seconds {
++            seconds += i32::from(part_seconds);
++        }
+         if let Some(part_nanoseconds) = self.nanoseconds {
+             if part_nanoseconds >= 500_000_000 {
+                 seconds += 1;
+--- a/crates/jiff/src/fmt/temporal/parser.rs
++++ b/crates/jiff/src/fmt/temporal/parser.rs
+@@ -137,13 +137,8 @@ impl<'i> ParsedDateTime<'i> {
+             .ok_or(E::MissingTimeInTimestamp)?;
+         let parsed_offset =
+             self.offset.as_ref().ok_or(E::MissingOffsetInTimestamp)?;
+-        let dt = DateTime::from_parts(self.date.date, time);
+-        // Apply the full offset before checking the timestamp bounds. An
+-        // `Offset` only has second precision.
+-        if let Some(offset) = parsed_offset.fractional_duration() {
+-            return Timestamp::from_duration(dt.to_duration() - offset);
+-        }
+         let offset = parsed_offset.to_offset()?;
++        let dt = DateTime::from_parts(self.date.date, time);
+         let timestamp = offset
+             .to_timestamp(dt)
+             .context(E::ConvertDateTimeToTimestamp { offset })?;
+--- a/crates/jiff/src/timestamp.rs
++++ b/crates/jiff/src/timestamp.rs
+@@ -3400,11 +3400,9 @@ impl TimestampRound {
+ 
+     /// Set the rounding mode.
+     ///
+-    /// This defaults to [`RoundMode::HalfExpand`], which rounds ties to the
+-    /// later instant. Timestamp rounding treats the timeline as positive,
+-    /// including before the Unix epoch. `Expand` and `HalfExpand` round up
+-    /// like `Ceil` and `HalfCeil`, and `Trunc` and `HalfTrunc` round down
+-    /// like `Floor` and `HalfFloor`.
++    /// This defaults to [`RoundMode::HalfExpand`], which rounds away from
++    /// zero. It matches the kind of rounding you might have been taught in
++    /// school.
+     ///
+     /// # Example
+     ///
+@@ -3479,18 +3477,8 @@ impl TimestampRound {
+     ) -> Result<Timestamp, Error> {
+         let increment =
+             Increment::for_timestamp(self.smallest, self.increment)?;
+-        // Temporal's RoundTemporalInstant rounds as if the timestamp were
+-        // positive. For these modes the direction is independent of the
+-        // sign of the timestamp.
+-        let mode = match self.mode {
+-            RoundMode::Expand => RoundMode::Ceil,
+-            RoundMode::Trunc => RoundMode::Floor,
+-            RoundMode::HalfExpand => RoundMode::HalfCeil,
+-            RoundMode::HalfTrunc => RoundMode::HalfFloor,
+-            mode => mode,
+-        };
+         Timestamp::from_duration(
+-            increment.round(mode, timestamp.as_duration())?,
++            increment.round(self.mode, timestamp.as_duration())?,
+         )
+     }
+ }
