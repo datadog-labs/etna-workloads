@@ -1,0 +1,260 @@
+--- a/crates/jiff/src/civil/date.rs
++++ b/crates/jiff/src/civil/date.rs
+@@ -1094,10 +1094,16 @@ impl Date {
+     /// # Ok::<(), Box<dyn std::error::Error>>(())
+     /// ```
+     ///
+-    /// When a forward transition skips midnight, this routine returns the
+-    /// instant of the transition. A transition that skips the whole day can
+-    /// therefore return a later date. To apply a disambiguation strategy to
+-    /// a specific clock time, use a [`DateTime`]:
++    /// Since this uses
++    /// [`Disambiguation::Compatible`](crate::tz::Disambiguation::Compatible),
++    /// and since that also chooses the "later" time in a forward transition,
++    /// it follows that the date of the returned `ZonedDateTime` will always
++    /// match this civil date. (Unless there is a pathological time zone with a
++    /// 24+ hour transition forward.)
++    ///
++    /// But if a different disambiguation strategy is used, even when only
++    /// dealing with standard one hour transitions, the date returned can be
++    /// different:
+     ///
+     /// ```
+     /// use jiff::{civil::date, tz::TimeZone};
+@@ -1118,11 +1124,14 @@ impl Date {
+         self.to_zoned_datetime(tz)
+     }
+ 
+-    /// Returns the first instant of this date in the given [`TimeZone`].
++    /// Converts a civil datetime to a [`ZonedDateTime`] datetime by adding the
++    /// given [`TimeZone`] and setting the clock time to midnight.
+     ///
+-    /// If a forward transition skips midnight, this returns the instant of
+-    /// the transition. If that transition skips the whole date, the result
+-    /// is on a later date.
++    /// This is a convenience function for
++    /// `date.to_datetime(midnight).to_zoned_datetime(tz)`. See
++    /// [`DateTime::to_zoned_datetime`] for more details. Note that ambiguous
++    /// datetimes are handled in the same way as
++    /// `DateTime::to_zoned_datetime`.
+     ///
+     /// In the common case of a time zone being represented as a name string,
+     /// like `Australia/Tasmania`, consider using [`Date::in_tz`]
+@@ -1155,7 +1164,7 @@ impl Date {
+         self,
+         tz: TimeZone,
+     ) -> Result<ZonedDateTime, Error> {
+-        Ok(tz.start_of_day(self)?.to_zoned_datetime(tz))
++        DateTime::from(self).to_zoned_datetime(tz)
+     }
+ 
+     /// Given a [`Time`], this constructs a [`DateTime`] value with its time
+--- a/crates/jiff/src/error/tz/timezone.rs
++++ b/crates/jiff/src/error/tz/timezone.rs
+@@ -8,7 +8,6 @@ pub(crate) enum Error {
+     },
+     #[cfg(not(feature = "tz-system"))]
+     FailedSystem,
+-    StartOfDayInGap,
+ }
+ 
+ impl From<Error> for error::Error {
+@@ -37,9 +36,6 @@ impl core::fmt::Display for Error {
+             ),
+             #[cfg(not(feature = "tz-system"))]
+             FailedSystem => f.write_str("failed to get system time zone"),
+-            StartOfDayInGap => f.write_str(
+-                "failed to find the start-of-day transition in timestamp range",
+-            ),
+         }
+     }
+ }
+--- a/crates/jiff/src/error/zoned.rs
++++ b/crates/jiff/src/error/zoned.rs
+@@ -9,6 +9,7 @@ pub(crate) enum Error {
+     ConvertDateTimeToTimestamp,
+     ConvertIntermediateDatetime,
+     FailedLengthOfDay,
++    FailedSpanNanoseconds,
+     FailedStartOfDay,
+     MismatchTimeZoneUntil { largest: Unit },
+ }
+@@ -49,7 +50,11 @@ impl core::fmt::Display for Error {
+                  to zoned timestamp",
+             ),
+             FailedLengthOfDay => f.write_str(
+-                "failed to find the next day boundary for zoned datetime",
++                "failed to add 1 day to zoned datetime to find length of day",
++            ),
++            FailedSpanNanoseconds => f.write_str(
++                "failed to compute span in nanoseconds \
++                 between zoned datetimes",
+             ),
+             FailedStartOfDay => {
+                 f.write_str("failed to find start of day for zoned datetime")
+--- a/crates/jiff/src/fmt/temporal/parser.rs
++++ b/crates/jiff/src/fmt/temporal/parser.rs
+@@ -58,26 +58,26 @@ impl<'i> ParsedDateTime<'i> {
+         offset_conflict: OffsetConflict,
+         disambiguation: Disambiguation,
+     ) -> Result<ZonedDateTime, Error> {
+-        let tz = self
+-            .annotations
+-            .to_time_zone_annotation()?
+-            .ok_or(E::MissingTimeZoneAnnotation)?
+-            .to_time_zone_with(db)?;
+-        let Some(ref time) = self.time else {
+-            return self.date.date.to_zoned_datetime(tz);
+-        };
+-        let dt = DateTime::from_parts(self.date.date, time.time);
+-        self.to_ambiguous_zoned_datetime(dt, tz, offset_conflict)?
++        self.to_ambiguous_zoned_datetime(db, offset_conflict)?
+             .disambiguate(disambiguation)
+     }
+ 
+     #[cfg_attr(feature = "perf-inline", inline(always))]
+     fn to_ambiguous_zoned_datetime(
+         &self,
+-        dt: DateTime,
+-        tz: TimeZone,
++        db: &TimeZoneDatabase,
+         offset_conflict: OffsetConflict,
+     ) -> Result<AmbiguousZonedDateTime, Error> {
++        let time = self.time.as_ref().map_or(Time::midnight(), |p| p.time);
++        let dt = DateTime::from_parts(self.date.date, time);
++
++        // We always require a time zone when parsing a zoned instant.
++        let tz_annotation = self
++            .annotations
++            .to_time_zone_annotation()?
++            .ok_or(E::MissingTimeZoneAnnotation)?;
++        let tz = tz_annotation.to_time_zone_with(db)?;
++
+         // If there's no offset, then our only choice, regardless of conflict
+         // resolution preference, is to use the time zone. That is, there is no
+         // possible conflict.
+--- a/crates/jiff/src/tz/timezone.rs
++++ b/crates/jiff/src/tz/timezone.rs
+@@ -1,8 +1,8 @@
+ use jcore::tz::{posix, tzif};
+ 
+ use crate::{
+-    SignedDuration, Timestamp, ZonedDateTime,
+-    civil::{Date, DateTime},
++    Timestamp, ZonedDateTime,
++    civil::DateTime,
+     error::{Error, tz::timezone::Error as E},
+     tz::{
+         ambiguous::{
+@@ -1339,36 +1339,6 @@ impl TimeZone {
+         self.to_ambiguous_timestamp(dt).compatible()
+     }
+ 
+-    /// Returns the first instant of a civil date. If a gap skips the whole
+-    /// date, this returns the transition that skipped it.
+-    pub(crate) fn start_of_day(&self, date: Date) -> Result<Timestamp, Error> {
+-        let midnight = DateTime::from(date);
+-        let ambiguous = self.to_ambiguous_timestamp(midnight);
+-        let AmbiguousOffset::Gap { before, after } = ambiguous.offset() else {
+-            return ambiguous.compatible();
+-        };
+-
+-        // Applying the two offsets to midnight brackets the transition:
+-        // the earlier result is before the transition, and the later one
+-        // is at or after it. Search backward from just past the latter so
+-        // a transition at midnight itself is included. Use durations for
+-        // the bounds since only the transition has to fit in a Timestamp.
+-        let midnight = midnight.to_duration();
+-        let lower =
+-            midnight - SignedDuration::from_secs(after.seconds().into());
+-        let upper =
+-            midnight - SignedDuration::from_secs(before.seconds().into());
+-        let probe = (upper + SignedDuration::from_nanos(1))
+-            .min(Timestamp::MAX.as_duration());
+-        let probe = Timestamp::from_duration(probe)?;
+-        let transition = self
+-            .preceding(probe)
+-            .take_while(|t| t.timestamp().as_duration() > lower)
+-            .find(|t| t.offset() == after)
+-            .ok_or(E::StartOfDayInGap)?;
+-        Ok(transition.timestamp())
+-    }
+-
+     /// Converts a civil datetime to a possibly ambiguous timestamp in
+     /// this time zone.
+     ///
+--- a/crates/jiff/src/zoned.rs
++++ b/crates/jiff/src/zoned.rs
+@@ -1114,8 +1114,8 @@ impl ZonedDateTime {
+         self.date().day_of_year_no_leap()
+     }
+ 
+-    /// Returns the first instant of the civil date that contains this
+-    /// datetime.
++    /// Returns the beginning of the day, corresponding to `00:00:00` civil
++    /// time, that this datetime resides in.
+     ///
+     /// While in nearly all cases the time returned will be `00:00:00`, it is
+     /// possible for the time to be different from midnight if there is a time
+@@ -1190,7 +1190,9 @@ impl ZonedDateTime {
+     /// ```
+     #[inline]
+     pub fn start_of_day(&self) -> Result<ZonedDateTime, Error> {
+-        self.date().to_zoned_datetime(self.time_zone().clone())
++        self.datetime()
++            .start_of_day()
++            .to_zoned_datetime(self.time_zone().clone())
+     }
+ 
+     /// Returns the end of the day, corresponding to `23:59:59.999999999` civil
+@@ -5010,28 +5012,32 @@ impl ZonedDateTimeRound {
+         // work. The grander refactor is something like an `Unzoned` type, but
+         // I'm not sure that's really worth it. ---AG
+         let start = zdt.start_of_day().context(E::FailedStartOfDay)?;
+-        let end = zdt
+-            .date()
+-            .tomorrow()
+-            .and_then(|date| date.to_zoned_datetime(zdt.time_zone().clone()))
+-            .context(E::FailedLengthOfDay)?;
+-        let day_length =
+-            end.timestamp().as_duration() - start.timestamp().as_duration();
+-        if day_length <= SignedDuration::ZERO {
++        let end = start.tomorrow().context(E::FailedLengthOfDay)?;
++        // I don't believe this is actually possible, since adding 1 day should
++        // always advance the underlying timestamp by some amount. On the
++        // other hand, it's somewhat tricky to reason about this because of the
++        // impact of time zone transition data on the length of a day. So we
++        // conservatively report an error here.
++        //
++        // (The specific problem is that if `day_length` is zero, then our
++        // rounding API will panic because it doesn't know what to do with a
++        // zero increment.)
++        if start.timestamp() == end.timestamp() {
+             return Err(Error::from(E::FailedLengthOfDay));
+         }
++        let day_length =
++            end.timestamp().as_duration() - start.timestamp().as_duration();
+         let progress =
+             zdt.timestamp().as_duration() - start.timestamp().as_duration();
+-        // If a backward transition repeats midnight, this instant can be
+-        // after the first start of the next date. Still round to one of the
+-        // two original boundaries.
+-        let mode = self.round.get_mode();
+-        let round_up = match mode {
+-            RoundMode::Floor | RoundMode::Trunc => false,
+-            RoundMode::Ceil | RoundMode::Expand => !progress.is_zero(),
+-            _ => !mode.round_by_duration(progress, day_length)?.is_zero(),
+-        };
+-        Ok(if round_up { end } else { start })
++        let rounded =
++            self.round.get_mode().round_by_duration(progress, day_length)?;
++        let nanos = start
++            .timestamp()
++            .as_duration()
++            .checked_add(rounded)
++            .ok_or(E::FailedSpanNanoseconds)?;
++        Ok(Timestamp::from_duration(nanos)?
++            .to_zoned_datetime(zdt.time_zone().clone()))
+     }
+ }
+ 

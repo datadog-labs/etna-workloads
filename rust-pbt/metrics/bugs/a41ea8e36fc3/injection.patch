@@ -1,0 +1,18 @@
+--- a/metrics-exporter-prometheus/src/distribution.rs
++++ b/metrics-exporter-prometheus/src/distribution.rs
+@@ -289,6 +289,15 @@ impl RollingSummary {
+ 
+             self.buckets.truncate(self.max_buckets - 1);
+             self.buckets.insert(0, Bucket { begin, summary });
++        } else {
++            begin = reftime - self.bucket_duration;
++            while now < begin {
++                begin -= self.bucket_duration;
++            }
++
++            self.buckets.truncate(self.max_buckets - 1);
++            self.buckets.push(Bucket { begin, summary });
++            self.buckets.sort_unstable_by(|a, b| b.begin.cmp(&a.begin));
+         }
+     }
+ 
