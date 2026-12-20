@@ -1,0 +1,22 @@
+--- a/der/src/asn1/real.rs
++++ b/der/src/asn1/real.rs
+@@ -42,19 +42,11 @@ impl<'a> DecodeValue<'a> for f64 {
+             let exponent = match mnth_bits_to_u8::<1, 0>(bytes) {
+                 0 => {
+                     mantissa_start = 2;
+-                    // Section 8.5.7.4: the exponent octet must follow the control octet
+-                    if bytes.len() < 2 {
+-                        return Err(reader.error(Tag::Real.value_error()));
+-                    }
+                     let ebytes = (i16::from_be_bytes([0x0, bytes[1]])).to_be_bytes();
+                     u64::from_be_bytes([0x0, 0x0, 0x0, 0x0, 0x0, 0x0, ebytes[0], ebytes[1]])
+                 }
+                 1 => {
+                     mantissa_start = 3;
+-                    // Section 8.5.7.4: both exponent octets must follow the control octet
+-                    if bytes.len() < 3 {
+-                        return Err(reader.error(Tag::Real.value_error()));
+-                    }
+                     let ebytes = (i16::from_be_bytes([bytes[1], bytes[2]])).to_be_bytes();
+                     u64::from_be_bytes([0x0, 0x0, 0x0, 0x0, 0x0, 0x0, ebytes[0], ebytes[1]])
+                 }

@@ -1,0 +1,41 @@
+--- a/base64ct/src/decoder.rs
++++ b/base64ct/src/decoder.rs
+@@ -278,7 +278,7 @@ impl<E: Encoding> io::Read for Decoder<'_, E> {
+ ///
+ /// This handles a partially decoded block of data, i.e. data which has been
+ /// decoded but not read.
+-#[derive(Clone, Default, Debug)]
++#[derive(Clone, Default)]
+ struct BlockBuffer {
+     /// 3 decoded bytes from a 4-byte Base64-encoded input.
+     decoded: [u8; Self::SIZE],
+@@ -332,7 +332,7 @@ impl BlockBuffer {
+ }
+ 
+ /// A single line of linewrapped data, providing a read buffer.
+-#[derive(Clone, Debug)]
++#[derive(Clone)]
+ pub struct Line<'i> {
+     /// Remaining data in the line
+     remaining: &'i [u8],
+@@ -505,7 +505,7 @@ impl<'i> Iterator for LineReader<'i> {
+     fn next(&mut self) -> Option<Result<Line<'i>, Error>> {
+         if let Some(line_width) = self.line_width {
+             let rest = match self.remaining.get(line_width..) {
+-                None | Some([]) => {
++                None => {
+                     if self.remaining.is_empty() {
+                         return None;
+                     } else {
+@@ -517,10 +517,7 @@ impl<'i> Iterator for LineReader<'i> {
+                 Some([CHAR_CR, CHAR_LF, rest @ ..]) => rest,
+                 Some([CHAR_CR, rest @ ..]) => rest,
+                 Some([CHAR_LF, rest @ ..]) => rest,
+-                _ => {
+-                    // Expected a leading newline
+-                    return Some(Err(Error::InvalidEncoding));
+-                }
++                _ => return Some(Err(Error::InvalidEncoding)),
+             };
+ 
+             let line = Line::new(&self.remaining[..line_width]);

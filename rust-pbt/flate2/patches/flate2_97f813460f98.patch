@@ -1,0 +1,74 @@
+--- a/src/ffi/c.rs
++++ b/src/ffi/c.rs
+@@ -187,7 +187,6 @@ impl Direction for DirDecompress {
+ #[derive(Debug)]
+ pub struct Inflate {
+     pub inner: Stream<DirDecompress>,
+-    window_bits: u8,
+ }
+ 
+ impl Inflate {
+@@ -256,7 +255,6 @@ impl InflateBackend for Inflate {
+                     total_out: 0,
+                     _marker: marker::PhantomData,
+                 },
+-                window_bits,
+             }
+         }
+     }
+@@ -280,12 +278,9 @@ impl InflateBackend for Inflate {
+ 
+     fn reset(&mut self, zlib_header: bool) {
+         let bits = if zlib_header {
+-            self.window_bits as c_int
++            MZ_DEFAULT_WINDOW_BITS
+         } else {
+-            // Keep only the base-2 logarithm of the window size: a decoder
+-            // created for gzip (window_bits + 16) resets to a raw deflate
+-            // stream with the same window size.
+-            -((self.window_bits & 15) as c_int)
++            -MZ_DEFAULT_WINDOW_BITS
+         };
+         let rc = unsafe { inflateReset2(self.inner.stream_wrapper.inner, bits) };
+         assert_eq!(
+--- a/src/ffi/zlib_rs.rs
++++ b/src/ffi/zlib_rs.rs
+@@ -53,7 +53,6 @@ impl ErrorMessage {
+ 
+ pub struct Inflate {
+     pub(crate) inner: ::zlib_rs::Inflate,
+-    window_bits: u8,
+     // NOTE: these counts do not count the dictionary.
+     total_in: u64,
+     total_out: u64,
+@@ -84,7 +83,6 @@ impl InflateBackend for Inflate {
+     fn make(zlib_header: bool, window_bits: u8) -> Self {
+         Inflate {
+             inner: ::zlib_rs::Inflate::new(zlib_header, window_bits),
+-            window_bits,
+             total_in: 0,
+             total_out: 0,
+         }
+@@ -139,21 +137,7 @@ impl InflateBackend for Inflate {
+     fn reset(&mut self, zlib_header: bool) {
+         self.total_in = 0;
+         self.total_out = 0;
+-        if self.window_bits == MZ_DEFAULT_WINDOW_BITS as u8 {
+-            self.inner.reset(zlib_header);
+-        } else {
+-            // zlib_rs::Inflate::reset always restores the default
+-            // configuration, which would discard the window size and gzip
+-            // mode selected at construction, so re-create the state instead.
+-            // Keep only the base-2 logarithm of the window size when
+-            // resetting a gzip decoder (window_bits + 16) to a raw stream.
+-            let window_bits = if zlib_header {
+-                self.window_bits
+-            } else {
+-                self.window_bits & 15
+-            };
+-            self.inner = ::zlib_rs::Inflate::new(zlib_header, window_bits);
+-        }
++        self.inner.reset(zlib_header);
+     }
+ }
+ 
