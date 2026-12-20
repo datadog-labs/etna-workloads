@@ -1,0 +1,188 @@
+--- a/tools/determinator/src/determinator.rs
++++ b/tools/determinator/src/determinator.rs
+@@ -37,7 +37,7 @@ use std::collections::{HashSet, hash_map::Entry};
+ pub struct Determinator<'g, 'a> {
+     old: &'a PackageGraph,
+     new: &'g PackageGraph,
+-    rules: RulesImpl<'g>,
++    rules: Option<RulesImpl<'g>>,
+     cargo_options: Option<&'a CargoOptions<'a>>,
+     old_features_only: Option<FeatureSet<'a>>,
+     new_features_only: Option<FeatureSet<'g>>,
+@@ -50,8 +50,7 @@ impl<'g, 'a> Determinator<'g, 'a> {
+         Self {
+             old,
+             new,
+-            rules: RulesImpl::new(new, &DeterminatorRules::default())
+-                .expect("default rules should parse"),
++            rules: None,
+             cargo_options: None,
+             old_features_only: None,
+             new_features_only: None,
+@@ -117,7 +116,7 @@ impl<'g, 'a> Determinator<'g, 'a> {
+         process_path(
+             path.as_ref(),
+             &self.new.workspace(),
+-            &self.rules.path_rules,
++            self.rules.as_ref().map(|rules| rules.path_rules.as_slice()),
+             match_cb,
+         )
+     }
+@@ -127,7 +126,7 @@ impl<'g, 'a> Determinator<'g, 'a> {
+     /// Returns an error if the rules were invalid in some way.
+     pub fn set_rules(&mut self, rules: &DeterminatorRules) -> Result<&mut Self, RulesError> {
+         let rules = RulesImpl::new(self.new, rules)?;
+-        self.rules = rules;
++        self.rules = Some(rules);
+         Ok(self)
+     }
+ 
+@@ -309,7 +308,10 @@ impl<'g, 'a, 'b> BuildState<'g, 'a, 'b> {
+         let status = process_path(
+             path,
+             &self.determinator.new.workspace(),
+-            &self.determinator.rules.path_rules,
++            self.determinator
++                .rules
++                .as_ref()
++                .map(|rules| rules.path_rules.as_slice()),
+             |id| {
+                 self.path_changed_ids.insert(id);
+             },
+@@ -372,41 +374,43 @@ impl<'g, 'a, 'b> BuildState<'g, 'a, 'b> {
+ fn process_path<'g>(
+     path: &Utf8Path,
+     workspace: &Workspace<'g>,
+-    path_rules: &[PathRuleImpl<'g>],
++    path_rules: Option<&[PathRuleImpl<'g>]>,
+     mut match_cb: impl FnMut(&'g PackageId),
+ ) -> PathMatch {
+     let candidate = Candidate::new(path);
+ 
+     // 1. Apply any rules that match the path.
+-    for rule in path_rules {
+-        if rule.glob_set.is_match_candidate(&candidate) {
+-            // This glob matches this rule, so execute it.
+-            match &rule.mark_changed {
+-                MarkChangedImpl::Packages(packages) => {
+-                    for package in packages {
+-                        match_cb(package.id());
++    if let Some(path_rules) = path_rules {
++        for rule in path_rules {
++            if rule.glob_set.is_match_candidate(&candidate) {
++                // This glob matches this rule, so execute it.
++                match &rule.mark_changed {
++                    MarkChangedImpl::Packages(packages) => {
++                        for package in packages {
++                            match_cb(package.id());
++                        }
++                    }
++                    MarkChangedImpl::All => {
++                        // Mark all packages changed.
++                        return PathMatch::RuleMatchedAll;
+                     }
+                 }
+-                MarkChangedImpl::All => {
+-                    // Mark all packages changed.
+-                    return PathMatch::RuleMatchedAll;
+-                }
+-            }
+ 
+-            match &rule.post_rule {
+-                DeterminatorPostRule::Skip => {
+-                    // Skip all further processing for this path but continue reading other
+-                    // paths.
+-                    return PathMatch::RuleMatched(rule.rule_index);
+-                }
+-                DeterminatorPostRule::SkipRules => {
+-                    // Skip further rule processing but continue to step 2 to match to the
+-                    // nearest package.
+-                    break;
+-                }
+-                DeterminatorPostRule::Fallthrough => {
+-                    // Continue applying rules.
+-                    continue;
++                match &rule.post_rule {
++                    DeterminatorPostRule::Skip => {
++                        // Skip all further processing for this path but continue reading other
++                        // paths.
++                        return PathMatch::RuleMatched(rule.rule_index);
++                    }
++                    DeterminatorPostRule::SkipRules => {
++                        // Skip further rule processing but continue to step 2 to match to the
++                        // nearest package.
++                        break;
++                    }
++                    DeterminatorPostRule::Fallthrough => {
++                        // Continue applying rules.
++                        continue;
++                    }
+                 }
+             }
+         }
+@@ -590,29 +594,31 @@ impl<'g> ReverseIndex<'g> {
+ 
+         // Now, look at all the package rules and add anything in them to the reverse index.
+         // IMPORTANT: This comes later so that PackageRule edges overwrite CargoBuild edges.
+-        for package_rule in &determinator.rules.package_rules {
+-            for on_affected in package_rule
+-                .on_affected
+-                .package_ids(DependencyDirection::Forward)
+-            {
+-                match &package_rule.mark_changed {
+-                    MarkChangedImpl::Packages(packages) => {
+-                        // Add edges from on_affected to mark_changed.
+-                        reverse_index.extend(packages.iter().map(|package| {
+-                            (
++        if let Some(rules) = &determinator.rules {
++            for package_rule in &rules.package_rules {
++                for on_affected in package_rule
++                    .on_affected
++                    .package_ids(DependencyDirection::Forward)
++                {
++                    match &package_rule.mark_changed {
++                        MarkChangedImpl::Packages(packages) => {
++                            // Add edges from on_affected to mark_changed.
++                            reverse_index.extend(packages.iter().map(|package| {
++                                (
++                                    Some(on_affected),
++                                    Some(package.id()),
++                                    ReverseIndexEdge::PackageRule,
++                                )
++                            }));
++                        }
++                        MarkChangedImpl::All => {
++                            // Add an edge to the None/"all" sentinel value.
++                            reverse_index.add_edge(
+                                 Some(on_affected),
+-                                Some(package.id()),
++                                None,
+                                 ReverseIndexEdge::PackageRule,
+-                            )
+-                        }));
+-                    }
+-                    MarkChangedImpl::All => {
+-                        // Add an edge to the None/"all" sentinel value.
+-                        reverse_index.add_edge(
+-                            Some(on_affected),
+-                            None,
+-                            ReverseIndexEdge::PackageRule,
+-                        );
++                            );
++                        }
+                     }
+                 }
+             }
+--- a/tools/determinator/src/rules.rs
++++ b/tools/determinator/src/rules.rs
+@@ -136,10 +136,6 @@ pub struct DeterminatorRules {
+     pub package_rules: Vec<PackageRule>,
+ }
+ 
+-/// The `Default` impl is the set of custom rules used by the determinator if
+-/// [`set_rules`](crate::Determinator::set_rules) isn't called. It is an empty set of determinator
+-/// rules, with `use_default_rules` set to true. This means that if `set_rules` isn't
+-/// called, the only rules in effect are the default ones.
+ impl Default for DeterminatorRules {
+     fn default() -> Self {
+         Self {

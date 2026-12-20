@@ -1,0 +1,144 @@
+--- a/src/serde.rs
++++ b/src/serde.rs
+@@ -46,17 +46,6 @@ impl std::fmt::Display for SerdeConversionError {
+ 
+ impl std::error::Error for SerdeConversionError {}
+ 
+-/// Parses an integer map key. A key is an integer only when written as a JSON integer
+-/// (`-?(0|[1-9][0-9]*)`), so `+1` and `01` (which `str::parse` alone accepts) are not; `-0` is
+-/// rejected too, since it would be the same number as the key `0` but a different string.
+-/// The leading characters are checked here, the rest by `str::parse`.
+-pub(crate) fn parse_integer_key<T: std::str::FromStr>(key: &str) -> Option<T> {
+-    match key.as_bytes() {
+-        [b'0'] | [b'1'..=b'9', ..] | [b'-', b'1'..=b'9', ..] => key.parse().ok(),
+-        _ => None,
+-    }
+-}
+-
+ /// parses a byte slice using a serde deserializer.
+ /// note that the slice will be rewritten in the process.
+ ///
+--- a/src/serde/de.rs
++++ b/src/serde/de.rs
+@@ -523,8 +523,9 @@ macro_rules! deserialize_integer_key {
+             V: de::Visitor<'de>,
+         {
+             visitor.$visit(stry!(match stry!(self.de.next()) {
+-                Node::String(s) => crate::serde::parse_integer_key::<$type>(s)
+-                    .ok_or_else(|| Deserializer::error(ErrorType::InvalidNumber)),
++                Node::String(s) => s
++                    .parse::<$type>()
++                    .map_err(|_| Deserializer::error(ErrorType::InvalidNumber)),
+                 _ => Err(Deserializer::error(ErrorType::ExpectedString)),
+             }))
+         }
+@@ -554,8 +555,9 @@ impl<'de> de::Deserializer<'de> for MapKey<'de, '_> {
+     deserialize_integer_key!(deserialize_u32 => visit_u32; u32);
+     deserialize_integer_key!(deserialize_u64 => visit_u64; u64);
+ 
+-    // Like i128/u128 values, keys don't need the `128bit` feature: the key text is parsed directly.
++    #[cfg(feature = "128bit")]
+     deserialize_integer_key!(deserialize_i128 => visit_i128; i128);
++    #[cfg(feature = "128bit")]
+     deserialize_integer_key!(deserialize_u128 => visit_u128; u128);
+ 
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+--- a/src/serde/value/borrowed/de.rs
++++ b/src/serde/value/borrowed/de.rs
+@@ -230,8 +230,7 @@ impl<'de> MapAccess<'de> for ObjectAccess<'de> {
+         match self.i.next() {
+             Some((k, v)) => {
+                 self.v = Some(v);
+-                // through the key deserializer, as for `&Value`: integer keys parse
+-                seed.deserialize(MapKeyDeserializer::new(k)).map(Some)
++                seed.deserialize(Value::String(k)).map(Some)
+             }
+             _ => Ok(None),
+         }
+@@ -270,7 +269,7 @@ impl<'de> MapAccess<'de> for ObjectRefAccess<'de> {
+         if let Some((k, v)) = self.i.next() {
+             self.v = Some(v);
+             let s: &str = k;
+-            seed.deserialize(MapKeyDeserializer::new(s)).map(Some)
++            seed.deserialize(MapKeyDeserializer::borrowed(s)).map(Some)
+         } else {
+             Ok(None)
+         }
+--- a/src/serde/value/owned/de.rs
++++ b/src/serde/value/owned/de.rs
+@@ -217,8 +217,7 @@ impl<'de> MapAccess<'de> for ObjectAccess {
+         match self.i.next() {
+             Some((k, v)) => {
+                 self.v = Some(v);
+-                // through the key deserializer, as for `&Value`: integer keys parse
+-                seed.deserialize(MapKeyDeserializer::new(k)).map(Some)
++                seed.deserialize(Value::String(k)).map(Some)
+             }
+             _ => Ok(None),
+         }
+@@ -257,8 +256,7 @@ impl<'de> MapAccess<'de> for ObjectRefAccess<'de> {
+     {
+         if let Some((k, v)) = self.i.next() {
+             self.v = Some(v);
+-            seed.deserialize(MapKeyDeserializer::new(k.as_str()))
+-                .map(Some)
++            seed.deserialize(MapKeyDeserializer::borrowed(k)).map(Some)
+         } else {
+             Ok(None)
+         }
+--- a/src/serde/value/shared.rs
++++ b/src/serde/value/shared.rs
+@@ -10,10 +10,10 @@ macro_rules! deserialize_integer_key {
+         where
+             V: Visitor<'de>,
+         {
+-            match (crate::serde::parse_integer_key(&self.key), self.key) {
+-                (Some(integer), _) => visitor.$visit(integer),
++            match (self.key.parse(), self.key) {
++                (Ok(integer), _) => visitor.$visit(integer),
+                 #[cfg(feature = "beef")]
+-                (None, s) => {
++                (Err(_), s) => {
+                     if s.is_borrowed() {
+                         visitor.visit_borrowed_str(s.unwrap_borrowed())
+                     } else {
+@@ -21,9 +21,9 @@ macro_rules! deserialize_integer_key {
+                     }
+                 }
+                 #[cfg(not(feature = "beef"))]
+-                (None, Cow::Borrowed(s)) => visitor.visit_borrowed_str(s),
++                (Err(_), Cow::Borrowed(s)) => visitor.visit_borrowed_str(s),
+                 #[cfg(not(feature = "beef"))]
+-                (None, Cow::Owned(s)) => visitor.visit_string(s),
++                (Err(_), Cow::Owned(s)) => visitor.visit_string(s),
+             }
+         }
+     };
+@@ -35,8 +35,10 @@ pub(crate) struct MapKeyDeserializer<'de> {
+ }
+ 
+ impl<'de> MapKeyDeserializer<'de> {
+-    pub(crate) fn new(key: impl Into<Cow<'de, str>>) -> Self {
+-        Self { key: key.into() }
++    pub(crate) fn borrowed(key: &'de str) -> Self {
++        Self {
++            key: Cow::from(key),
++        }
+     }
+ }
+ 
+@@ -54,12 +56,13 @@ impl<'de> serde::Deserializer<'de> for MapKeyDeserializer<'de> {
+     deserialize_integer_key!(deserialize_i16 => visit_i16);
+     deserialize_integer_key!(deserialize_i32 => visit_i32);
+     deserialize_integer_key!(deserialize_i64 => visit_i64);
+-    // as for keys parsed from text, i128/u128 keys don't need the `128bit` feature
++    #[cfg(feature = "128bit")]
+     deserialize_integer_key!(deserialize_i128 => visit_i128);
+     deserialize_integer_key!(deserialize_u8 => visit_u8);
+     deserialize_integer_key!(deserialize_u16 => visit_u16);
+     deserialize_integer_key!(deserialize_u32 => visit_u32);
+     deserialize_integer_key!(deserialize_u64 => visit_u64);
++    #[cfg(feature = "128bit")]
+     deserialize_integer_key!(deserialize_u128 => visit_u128);
+ 
+     #[cfg_attr(not(feature = "no-inline"), inline)]

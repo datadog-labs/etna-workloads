@@ -1,0 +1,51 @@
+--- a/protocols/relay/src/priv_client.rs
++++ b/protocols/relay/src/priv_client.rs
+@@ -194,20 +194,6 @@ impl Behaviour {
+             self.queued_actions
+                 .push_back(ToSwarm::ExternalAddrExpired(addr));
+         }
+-
+-        if let Some(peer_id) = self.peer_for_connection(connection_id) {
+-            self.queued_actions.push_back(ToSwarm::NotifyHandler {
+-                peer_id,
+-                handler: NotifyHandler::One(connection_id),
+-                event: Either::Left(handler::In::ResetReservation),
+-            });
+-        }
+-    }
+-
+-    fn peer_for_connection(&self, connection_id: ConnectionId) -> Option<PeerId> {
+-        self.directly_connected_peers
+-            .iter()
+-            .find_map(|(peer, connections)| connections.contains(&connection_id).then_some(*peer))
+     }
+ }
+ 
+--- a/protocols/relay/src/priv_client/handler.rs
++++ b/protocols/relay/src/priv_client/handler.rs
+@@ -61,7 +61,6 @@ pub enum In {
+     Reserve {
+         to_listener: mpsc::Sender<transport::ToListenerMsg>,
+     },
+-    ResetReservation,
+     EstablishCircuit {
+         dst_peer_id: PeerId,
+         to_dial: oneshot::Sender<Result<priv_client::Connection, outbound_hop::ConnectError>>,
+@@ -72,7 +71,6 @@ impl fmt::Debug for In {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         match self {
+             In::Reserve { to_listener: _ } => f.debug_struct("In::Reserve").finish(),
+-            In::ResetReservation => f.debug_struct("In::ResetReservation").finish(),
+             In::EstablishCircuit {
+                 dst_peer_id,
+                 to_dial: _,
+@@ -252,9 +250,6 @@ impl ConnectionHandler for Handler {
+             In::Reserve { to_listener } => {
+                 self.make_new_reservation(to_listener);
+             }
+-            In::ResetReservation => {
+-                self.reservation = Reservation::None;
+-            }
+             In::EstablishCircuit {
+                 to_dial,
+                 dst_peer_id,

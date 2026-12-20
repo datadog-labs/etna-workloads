@@ -1,0 +1,94 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1262,7 +1262,7 @@ impl Header {
+     ///
+     /// Returns [`HeaderError::FieldOverflow`] if the value cannot be
+     /// represented. For ustar, the octal limit is 0o7777777 (2,097,151).
+-    /// For GNU, the base-256 limit is 2^56 - 1 (7-byte payload).
++    /// For GNU, the base-256 limit is 2^63 - 1.
+     pub fn set_uid(&mut self, uid: u64) -> Result<()> {
+         self.set_numeric_field(|h| &mut h.uid, uid)
+     }
+@@ -1276,7 +1276,7 @@ impl Header {
+     ///
+     /// Returns [`HeaderError::FieldOverflow`] if the value cannot be
+     /// represented. For ustar, the octal limit is 0o7777777 (2,097,151).
+-    /// For GNU, the base-256 limit is 2^56 - 1 (7-byte payload).
++    /// For GNU, the base-256 limit is 2^63 - 1.
+     pub fn set_gid(&mut self, gid: u64) -> Result<()> {
+         self.set_numeric_field(|h| &mut h.gid, gid)
+     }
+@@ -1552,9 +1552,9 @@ pub(crate) fn parse_octal(bytes: &[u8]) -> Result<u64> {
+ 
+ /// Encode a u64 value to a numeric field.
+ ///
+-/// Uses octal ASCII if the value fits, otherwise GNU base-256 encoding.
+-/// In base-256, `field[0]` is the pure marker byte (`0x80` for positive
+-/// values) and `field[1..N]` holds the value as big-endian binary.
++/// Uses octal ASCII if the value fits, otherwise GNU base-256 encoding
++/// (high bit set in first byte). This matches tar-rs behavior for
++/// compatibility.
+ ///
+ /// # Thresholds
+ ///
+@@ -1564,9 +1564,7 @@ pub(crate) fn parse_octal(bytes: &[u8]) -> Result<u64> {
+ /// # Errors
+ ///
+ /// Returns [`HeaderError::FieldOverflow`] if the value exceeds the field's
+-/// representable range:
+-/// - 8-byte fields: values >= 2^56 (7-byte payload = 56 data bits)
+-/// - 12-byte fields: any u64 fits (11-byte payload = 88 data bits)
++/// representable range (e.g., values >= 2^63 in an 8-byte field).
+ pub(crate) fn encode_numeric<const N: usize>(field: &mut [u8; N], value: u64) -> Result<()> {
+     const { assert!(N > 0, "encode_numeric requires N > 0") };
+ 
+@@ -1578,15 +1576,18 @@ pub(crate) fn encode_numeric<const N: usize>(field: &mut [u8; N], value: u64) ->
+     };
+ 
+     if use_binary {
+-        // GNU base-256 encoding: field[0] is a pure marker byte (0x80 for
+-        // positive values) and field[1..N] holds the value as big-endian.
+-        // This gives N-1 payload bytes = (N-1)*8 data bits.
++        // GNU base-256 encoding: bit 7 of the first byte is the base-256
++        // marker, and bit 6 is reserved as the sign bit (0 = positive). This
++        // leaves N*8-2 data bits for positive values. For 8-byte fields that's
++        // 62 bits (max 2^62-1); for 12-byte fields it's 94 bits (well above
++        // u64::MAX, so no overflow check needed).
+         //
+-        // For N=8: 7 payload bytes = 56 bits (max 2^56-1).
+-        // For N=12: 11 payload bytes = 88 bits (well above u64::MAX; always ok).
+-        let payload_bytes = N - 1;
+-        let payload_bits = payload_bytes * 8;
+-        if payload_bits < 64 && value >= (1u64 << payload_bits) {
++        // The sign-bit reservation is necessary so that the decoder can
++        // distinguish positive values (byte[0] & 0x40 == 0) from GNU tar's
++        // negative two's-complement values (byte[0] & 0x40 != 0, e.g. 0xff…
++        // for pre-epoch timestamps).
++        let data_bits = N * 8 - 2;
++        if data_bits < 64 && value >= (1u64 << data_bits) {
+             return Err(HeaderError::FieldOverflow {
+                 field_len: N,
+                 detail: format!("numeric value {value}"),
+@@ -1594,17 +1595,16 @@ pub(crate) fn encode_numeric<const N: usize>(field: &mut [u8; N], value: u64) ->
+         }
+ 
+         field.fill(0);
+-        field[0] = 0x80;
+ 
+-        // Write the value big-endian into the payload bytes field[1..N].
++        // Write the value in big-endian to the last 8 bytes (or fewer)
+         let value_bytes = value.to_be_bytes();
+-        if payload_bytes >= 8 {
+-            // payload is wider than u64; value fits in the last 8 bytes of payload.
++        if N >= 8 {
+             field[N - 8..].copy_from_slice(&value_bytes);
+         } else {
+-            // payload is narrower than u64; use only the low payload_bytes bytes.
+-            field[1..].copy_from_slice(&value_bytes[8 - payload_bytes..]);
++            field.copy_from_slice(&value_bytes[8 - N..]);
+         }
++        // Set high bit to indicate base-256
++        field[0] |= 0x80;
+     } else {
+         // Standard octal ASCII encoding
+         encode_octal(field, value)?;

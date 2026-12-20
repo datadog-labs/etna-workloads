@@ -1,0 +1,37 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -1665,31 +1665,13 @@ pub(crate) fn parse_numeric(bytes: &[u8]) -> Result<u64> {
+ 
+     // Check for GNU base-256 encoding (high bit set)
+     if bytes[0] & 0x80 != 0 {
+-        // Reject negative base-256 values. GNU tar uses 0xff as the leading
+-        // byte for two's complement negatives (e.g. pre-epoch timestamps).
+-        // Bit 6 of the first byte is the sign bit in the 7 remaining payload
+-        // bits; if set, the value is negative and we reject it.
+-        //
+-        // This explicit check is necessary because the overflow-based detection
+-        // below only catches values that exceed 64 bits. For short fields (e.g.
+-        // 8-byte uid/gid/devmajor/devminor), a 0xff-prefixed negative value has
+-        // only 63 payload bits after masking byte[0] to 0x7f, which fits in u64
+-        // without overflow and would otherwise be silently accepted.
+-        if bytes[0] & 0x40 != 0 {
+-            return Err(HeaderError::InvalidOctal(bytes.to_vec()));
+-        }
+-
+-        // Positive base-256: decode the field as big-endian, masking off the
+-        // high bit of the first byte. Values too large for u64 are rejected.
+-        //
+-        // Note: we use checked_mul(256) rather than checked_shl(8) because
+-        // checked_shl only guards against an out-of-range shift count, not
+-        // against the result overflowing u64.
++        // Base-256: interpret remaining bytes as big-endian, masking off the
++        // high bit of the first byte
+         let mut value: u64 = 0;
+         for (i, &byte) in bytes.iter().enumerate() {
+             let b = if i == 0 { byte & 0x7f } else { byte };
+             value = value
+-                .checked_mul(256)
++                .checked_shl(8)
+                 .and_then(|v| v.checked_add(u64::from(b)))
+                 .ok_or_else(|| HeaderError::InvalidOctal(bytes.to_vec()))?;
+         }

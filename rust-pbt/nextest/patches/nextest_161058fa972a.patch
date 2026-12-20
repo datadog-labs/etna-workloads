@@ -1,0 +1,26 @@
+--- a/nextest-runner/src/config/core/imp.rs
++++ b/nextest-runner/src/config/core/imp.rs
+@@ -426,22 +426,13 @@ impl NextestConfig {
+         let config = Self::deserialize_config(composite, |_| {})
+             .map_err(|kind| ConfigParseError::from_path(&config_file, kind))?;
+ 
+-        let config = config.into_config_impl();
+-
+-        // A higher-priority file can redefine a profile that a lower-priority
+-        // file inherits from, so do one final check for cycles in the merged
+-        // config.
+-        config
+-            .sanitize_profile_inherits(&BTreeSet::new())
+-            .map_err(|kind| ConfigParseError::from_path(&config_file, kind))?;
+-
+         // Reverse all the compiled data at the end.
+         compiled.default.reverse();
+         for data in compiled.other.values_mut() {
+             data.reverse();
+         }
+ 
+-        Ok((config, compiled))
++        Ok((config.into_config_impl(), compiled))
+     }
+ 
+     #[expect(clippy::too_many_arguments)]

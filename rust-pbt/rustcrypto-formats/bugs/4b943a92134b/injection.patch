@@ -1,0 +1,21 @@
+--- a/der/src/tag.rs
++++ b/der/src/tag.rs
+@@ -564,15 +564,10 @@ impl Encode for Tag {
+ }
+ 
+ impl DerOrd for Tag {
+-    /// Compare the identifier octets as octet strings (X.690 11.6: `SET OF` components are
+-    /// ordered by their encodings). The constructed bit is part of the first octet, so it
+-    /// orders before the tag number within a class.
+     fn der_cmp(&self, other: &Self) -> Result<Ordering> {
+-        let mut buf1 = [0u8; Tag::MAX_SIZE];
+-        let mut buf2 = [0u8; Tag::MAX_SIZE];
+-        let a = self.encode_to_slice(&mut buf1)?;
+-        let b = other.encode_to_slice(&mut buf2)?;
+-        Ok(a.cmp(b))
++        Ok((self.class().cmp(&other.class()))
++            .then_with(|| self.number().cmp(&other.number()))
++            .then_with(|| self.is_constructed().cmp(&other.is_constructed())))
+     }
+ }
+ 

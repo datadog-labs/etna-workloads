@@ -1,0 +1,80 @@
+--- a/src/io/error.rs
++++ b/src/io/error.rs
+@@ -168,6 +168,7 @@ impl EncodeError {
+         ))
+     }
+ 
++    #[cfg(feature = "tokio_fsm")]
+     pub(crate) fn maybe_parent_write(e: io::Error, node: TreeNode) -> Self {
+         if e.kind() == io::ErrorKind::ConnectionReset {
+             Self::ParentWrite(node)
+@@ -176,6 +177,7 @@ impl EncodeError {
+         }
+     }
+ 
++    #[cfg(feature = "tokio_fsm")]
+     pub(crate) fn maybe_leaf_write(e: io::Error, chunk: ChunkNum) -> Self {
+         if e.kind() == io::ErrorKind::ConnectionReset {
+             Self::LeafWrite(chunk)
+--- a/src/io/mod.rs
++++ b/src/io/mod.rs
+@@ -32,7 +32,7 @@ mod serde_support {
+     impl Serialize for Parent {
+         fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+             let (l, r) = self.pair;
+-            let mut seq = serializer.serialize_seq(Some(3))?;
++            let mut seq = serializer.serialize_seq(Some(2))?;
+             seq.serialize_element(&self.node)?;
+             seq.serialize_element(l.as_bytes())?;
+             seq.serialize_element(r.as_bytes())?;
+--- a/src/io/sync.rs
++++ b/src/io/sync.rs
+@@ -487,9 +487,7 @@ fn encode_ranges_impl<D: ReadAt + Size, O: Outboard, W: Write>(
+                     .load(node)?
+                     .ok_or_else(|| EncodeError::missing_hash_pair(node))?;
+                 let pair = combine_hash_pair(&l_hash, &r_hash);
+-                encoded
+-                    .write_all(&pair)
+-                    .map_err(|e| EncodeError::maybe_parent_write(e, node))?;
++                encoded.write_all(&pair)?;
+             }
+             BaoChunk::Leaf {
+                 start_chunk,
+@@ -512,13 +510,9 @@ fn encode_ranges_impl<D: ReadAt + Size, O: Outboard, W: Write>(
+                         &mut out_buf,
+                         mode,
+                     );
+-                    encoded
+-                        .write_all(&out_buf)
+-                        .map_err(|e| EncodeError::maybe_leaf_write(e, start_chunk))?;
++                    encoded.write_all(&out_buf)?;
+                 } else {
+-                    encoded
+-                        .write_all(buf)
+-                        .map_err(|e| EncodeError::maybe_leaf_write(e, start_chunk))?;
++                    encoded.write_all(buf)?;
+                 }
+             }
+         }
+@@ -593,9 +587,7 @@ fn encode_ranges_validated_impl<D: ReadAt, O: Outboard, W: Write>(
+                     stack.push(l_hash);
+                 }
+                 let pair = combine_hash_pair(&l_hash, &r_hash);
+-                encoded
+-                    .write_all(&pair)
+-                    .map_err(|e| EncodeError::maybe_parent_write(e, node))?;
++                encoded.write_all(&pair)?;
+             }
+             BaoChunk::Leaf {
+                 start_chunk,
+@@ -633,9 +625,7 @@ fn encode_ranges_validated_impl<D: ReadAt, O: Outboard, W: Write>(
+                 if actual != expected {
+                     return Err(EncodeError::LeafHashMismatch(start_chunk));
+                 }
+-                encoded
+-                    .write_all(to_write)
+-                    .map_err(|e| EncodeError::maybe_leaf_write(e, start_chunk))?;
++                encoded.write_all(to_write)?;
+             }
+         }
+     }

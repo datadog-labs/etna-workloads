@@ -1,0 +1,28 @@
+--- a/serde-lexpr/src/value/de.rs
++++ b/serde-lexpr/src/value/de.rs
+@@ -159,10 +159,10 @@ impl<'de, 'a> de::Deserializer<'de> for &'a mut Deserializer<'de> {
+     where
+         V: de::Visitor<'de>,
+     {
+-        match self.input {
+-            Value::Nil | Value::Null => visitor.visit_unit(),
+-            _ => Err(invalid_value(self.input, "nil or null")),
+-        }
++        self.input
++            .as_nil()
++            .ok_or_else(|| invalid_value(self.input, "nil"))
++            .and_then(|_| visitor.visit_unit())
+     }
+ 
+     fn deserialize_unit_struct<V>(self, _name: &'static str, visitor: V) -> Result<V::Value>
+--- a/serde-lexpr/src/value/ser.rs
++++ b/serde-lexpr/src/value/ser.rs
+@@ -76,7 +76,7 @@ impl ser::Serializer for Serializer {
+     }
+ 
+     fn serialize_unit(self) -> Result<Value> {
+-        Ok(Value::Null)
++        Ok(Value::Nil)
+     }
+ 
+     fn serialize_unit_struct(self, _name: &'static str) -> Result<Value> {

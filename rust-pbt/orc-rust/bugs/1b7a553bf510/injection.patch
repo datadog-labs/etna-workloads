@@ -1,0 +1,30 @@
+--- a/src/bin/orc/export.rs
++++ b/src/bin/orc/export.rs
+@@ -90,10 +90,11 @@ fn run_export<R: ChunkReader>(
+     output: Box<dyn io::Write>,
+ ) -> Result<()> {
+     // Build projection mask if columns are specified
+-    let projection = if let Some(selected) = &args.columns {
++    let projection = if args.columns.is_some() {
+         // Need to read metadata to build projection
+         let metadata = read_metadata(&mut source)?;
+ 
++        let selected = args.columns.as_ref().unwrap();
+         let root_children = metadata.root_data_type().children();
+         let mut missing: Vec<&str> = selected
+             .iter()
+--- a/src/encoding/integer/rle_v2/patched_base.rs
++++ b/src/encoding/integer/rle_v2/patched_base.rs
+@@ -69,11 +69,8 @@ pub fn read_patched_base<N: NInt, R: Read, S: EncodingSign>(
+ 
+     let patch_list_length = (fourth_byte & 0x1f) as usize;
+ 
+-    // Read base value as i64 directly
+-    // This matches Java ORC's implementation which always uses long for base values
+-    let base = i64::read_big_endian(reader, base_byte_width)?;
++    let base = N::read_big_endian(reader, base_byte_width)?;
+     let base = S::decode_signed_msb(base, base_byte_width);
+-    let base = N::from_i64(base);
+ 
+     // Get data values
+     // TODO: this should read into Vec<i64>

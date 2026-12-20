@@ -85,6 +85,8 @@ class T:
                  CARGO_INCREMENTAL="1")
         for k in ("ETNA_PBT_LOG", "PROPTEST_CASES", "QUICKCHECK_TESTS"):
             e.pop(k, None)
+        if self.meta.get("cap_lints"):
+            e["RUSTFLAGS"] = "--cap-lints=warn"  # the release's own deny/forbid lints vs a newer rustc
         if etna_log:
             # optimised build with debug assertions and overflow checks kept on:
             # only makes sampling faster; the per-case outcome is what we measure
@@ -152,7 +154,9 @@ def setup(name, tag, subdir="", main_pkg=None, features=None):
     # features: all-features if it builds, else default; whole workspace, else the main package
     mp = t.meta["main_pkg"]
     opts = [features] if features else ["--workspace --all-features", "--workspace", f"-p {mp} --all-features", f"-p {mp}"]
-    for i, feats in enumerate(opts):
+    opts = [(o, False) for o in opts] + [(o, True) for o in opts]
+    for i, (feats, cap) in enumerate(opts):
+        t.meta["cap_lints"] = cap
         t.meta["features"] = feats
         rc, out = sh(t.cargo("test", "--no-run"), cwd=t.pkg, env=t.env(), timeout=3600,
                      log=t.st / f"build-base-{i}.log")
@@ -399,7 +403,12 @@ def gate(name, ids=None):
     t = T(name)
     base = jload(t.st / "base-results.json")
     base_ok = {k for k, v in base.items() if v == "ok"}
-    for rec in load_cands(t):
+    cap = int(os.environ.get("ETNA_GATE_MAX", "0"))
+    recs = sorted(load_cands(t), key=lambda r: (not r.get("fixish", True), not r.get("oracle_names")))
+    gated = sum(1 for r in recs if (t.st / "bugs" / r["id"] / "gate.json").exists())
+    for rec in recs:
+        if cap and gated >= cap and not (t.st / "bugs" / rec["id"] / "adapt.json").exists():
+            continue
         bd = t.st / "bugs" / rec["id"]
         adapted = (bd / "adapt.json").exists() and json.loads((bd / "adapt.json").read_text()).get("status") == "adapted"
         if (rec["status"] != "injected" and not adapted) or (ids and rec["id"] not in ids):
@@ -429,6 +438,7 @@ def gate(name, ids=None):
                      missing=sum(1 for k in base_ok if k not in res), oracle_failed=oracle_hit,
                      strict=bool(oracle_hit))
         jdump(bd / "gate.json", g)
+        gated += 1
         print(name, rec["id"], g.get("gate"), "strict" if g.get("strict") else "", g.get("n_failed", ""), flush=True)
     t.reset()
 
@@ -436,6 +446,9 @@ def gate(name, ids=None):
 # ---------------------------------------------------------------- measure
 def measure(name, seeds=(0,), only_strict=False):
     t = T(name)
+    if t.meta.get("properties") == 0:
+        print(name, "no property tests ran (unsupported framework version?); skipping measure")
+        return
     for rec in load_cands(t):
         bd = t.st / "bugs" / rec["id"]
         g = jload(bd / "gate.json")

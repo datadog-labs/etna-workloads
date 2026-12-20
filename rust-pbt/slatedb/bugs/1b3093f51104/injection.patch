@@ -1,0 +1,63 @@
+--- a/slatedb/src/manifest/mod.rs
++++ b/slatedb/src/manifest/mod.rs
+@@ -1550,47 +1550,27 @@ impl Manifest {
+         // older versions without waiting for new writes to flush.
+         core.recent_snapshot_min_seq = core.last_l0_seq;
+ 
+-        // Coalesce borrows of the same physical ancestor, keyed on (path, sst_ids) rather than
+-        // source_checkpoint_id: the carried-forward checkpoint id is regenerated on every clone,
+-        // so keying on it would leave identical borrows from independently-created clones
+-        // (the real rescale topology) un-coalesced and external_dbs would grow without bound
+-        // across generations. Identical sst_ids mean the exact same physical SSTs, already
+-        // pinned by any member's checkpoint, so collapsing is safe. BTreeMap/BTreeSet keep
+-        // iteration order — and hence manifest bytes and UUID assignment — deterministic.
+-        let user_supplied_checkpoints: HashMap<String, Uuid> = ordered_sources
+-            .iter()
+-            .map(|source| (source.path.clone().into(), source.checkpoint.id))
+-            .collect();
++        // Canonicalize before generating final checkpoint IDs. The manifest
++        // stores both external_dbs and nested sst_ids as vectors, so unordered
++        // iteration here would make manifest bytes and UUID assignment depend
++        // on HashMap/HashSet seed order.
+         let external_dbs_merged = Self::build_external_dbs(&ordered_sources)
+             .into_iter()
+             .fold(
+                 BTreeMap::new(),
+-                |mut map: BTreeMap<(String, BTreeSet<SsTableId>), Uuid>, db| {
+-                    let sst_ids: BTreeSet<SsTableId> = db.sst_ids.into_iter().collect();
+-                    let user_supplied_cp = user_supplied_checkpoints.get(&db.path).copied();
+-                    map.entry((db.path, sst_ids))
+-                        .and_modify(|cp| match user_supplied_cp {
+-                            // The incoming entry carries the user-supplied checkpoint id from
+-                            // the clone source spec: it must win the group so clone retries can
+-                            // re-validate the spec against the stored manifest
+-                            // (validate_attached_to_external_db).
+-                            Some(user_cp) if user_cp == db.source_checkpoint_id => *cp = user_cp,
+-                            // The stored entry carries the user-supplied id: keep it.
+-                            Some(user_cp) if user_cp == *cp => {}
+-                            // Neither id is user-supplied (both are slatedb-generated): keep
+-                            // the smallest for a deterministic result.
+-                            _ => *cp = (*cp).min(db.source_checkpoint_id),
+-                        })
+-                        .or_insert(db.source_checkpoint_id);
++                |mut map: BTreeMap<(String, Uuid), BTreeSet<SsTableId>>, db| {
++                    map.entry((db.path, db.source_checkpoint_id))
++                        .or_default()
++                        .extend(db.sst_ids);
+                     map
+                 },
+             )
+-            .into_iter()
+-            .map(|((path, sst_ids), source_checkpoint_id)| ExternalDb {
+-                path,
+-                source_checkpoint_id,
++            .iter()
++            .map(|((path, checkpoint), sst_ids)| ExternalDb {
++                path: path.clone(),
++                source_checkpoint_id: *checkpoint,
+                 final_checkpoint_id: Some(rand.rng().gen_uuid()),
+-                sst_ids: sst_ids.into_iter().collect(),
++                sst_ids: sst_ids.iter().copied().collect(),
+             })
+             .collect();
+ 

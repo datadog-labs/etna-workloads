@@ -1,0 +1,40 @@
+--- a/der/src/asn1/set_of.rs
++++ b/der/src/asn1/set_of.rs
+@@ -733,11 +733,11 @@ where
+ 
+ /// Ensure set elements are lexicographically ordered using [`DerOrd`].
+ fn check_der_ordering<T: DerOrd>(a: &T, b: &T) -> Result<(), Error> {
+-    if a.der_cmp(b)? == Ordering::Greater {
+-        return Err(ErrorKind::SetOrdering.into());
++    match a.der_cmp(b)? {
++        Ordering::Less => Ok(()),
++        Ordering::Equal => Err(ErrorKind::SetDuplicate.into()),
++        Ordering::Greater => Err(ErrorKind::SetOrdering.into()),
+     }
+-
+-    Ok(())
+ }
+ 
+ /// Sort a mut slice according to its [`DerOrd`], returning any errors which
+@@ -763,10 +763,17 @@ fn der_sort<T: DerOrd>(slice: &mut [T]) -> Result<(), Error> {
+     let mut first_err: Option<Error> = None;
+ 
+     slice.sort_unstable_by(|a, b| {
+-        a.der_cmp(b).unwrap_or_else(|err| {
+-            first_err.get_or_insert(err);
+-            Ordering::Equal
+-        })
++        match a.der_cmp(b) {
++            Ok(Ordering::Equal) => {
++                first_err.get_or_insert(ErrorKind::SetDuplicate.into());
++                Ordering::Equal
++            }
++            Ok(ord) => ord,
++            Err(err) => {
++                first_err.get_or_insert(err);
++                Ordering::Equal
++            }
++        }
+     });
+ 
+     first_err.map_or(Ok(()), Err)
