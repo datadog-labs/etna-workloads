@@ -1,0 +1,50 @@
+--- a/lexpr/src/parse/mod.rs
++++ b/lexpr/src/parse/mod.rs
+@@ -840,9 +840,6 @@ impl<'de, R: Read<'de>> Parser<R> {
+                         self.eat_char();
+                         let next = self.peek_or_null()?;
+                         if next == 0 || is_delimiter(next) {
+-                            if !have_value {
+-                                return Err(self.peek_error(ErrorCode::ExpectedSomeValue));
+-                            }
+                             pair.set_cdr(self.expect_value()?);
+                             match self.parse_whitespace()? {
+                                 Some(b')') => return Ok(Value::Cons(list)),
+@@ -900,9 +897,6 @@ impl<'de, R: Read<'de>> Parser<R> {
+                         self.eat_char();
+                         let next = self.peek_or_null()?;
+                         if next == 0 || is_delimiter(next) {
+-                            if !have_value {
+-                                return Err(self.peek_error(ErrorCode::ExpectedSomeValue));
+-                            }
+                             let (cdr, cdr_meta) = self.expect_datum()?.into_inner();
+                             pair.set_cdr(cdr);
+                             meta[1] = cdr_meta;
+--- a/lexpr/src/parse/read.rs
++++ b/lexpr/src/parse/read.rs
+@@ -228,9 +228,6 @@ where
+             match self.peek()? {
+                 Some(b' ') | Some(b'\n') | Some(b'\t') | Some(b'\r') | Some(b')') | Some(b']')
+                 | Some(b'(') | Some(b'[') | Some(b';') | None => {
+-                    if scratch == b"." {
+-                        return error(self, ErrorCode::InvalidSymbol);
+-                    }
+                     return result(self, scratch);
+                 }
+                 Some(ch) => {
+@@ -389,15 +386,9 @@ impl<'a> SliceRead<'a> {
+                         // Fast path: return a slice of the raw S-expression without any
+                         // copying.
+                         let borrowed = &self.slice[start..self.index];
+-                        if borrowed == b"." {
+-                            return error(self, ErrorCode::InvalidSymbol);
+-                        }
+                         return result(self, borrowed).map(Reference::Borrowed);
+                     } else {
+                         scratch.extend_from_slice(&self.slice[start..self.index]);
+-                        if scratch == b"." {
+-                            return error(self, ErrorCode::InvalidSymbol);
+-                        }
+                         // "as &[u8]" is required for rustc 1.8.0
+                         let copied = scratch as &[u8];
+                         return result(self, copied).map(Reference::Copied);

@@ -1,0 +1,33 @@
+--- a/src/hazardous/stream/chacha20.rs
++++ b/src/hazardous/stream/chacha20.rs
+@@ -42,8 +42,6 @@
+ //!   has generated all possible keystream bytes and is thus not safe to use further.
+ //!   This can be checked with [`ChaCha20::is_exhausted()`].
+ //! - If [`ChaCha20::set_byte_position()`] is called with a `pos` that is equal to or greater than [`MAX_KEYSTREAM_BYTES`].
+-//! - If `ChaCha20::zeroize()` has been manually called outside [`Drop`] and more keystream bytes are requested.
+-//!   `ChaCha20::zeroize()` exhausts the state.
+ //!
+ //! # Security:
+ //! - It is critical for security that a given nonce is not re-used with a given
+@@ -96,8 +94,8 @@
+ //! [`ChaCha20::next_producible()`]: chacha20::ChaCha20::next_producible()
+ //! [`ChaCha20::set_byte_position()`]: chacha20::ChaCha20::set_byte_position()
+ //! [`MAX_KEYSTREAM_BYTES`]: chacha20::MAX_KEYSTREAM_BYTES
+-//! [RFC]: https://tools.ietf.org/html/rfc8439
+ 
++//! [RFC]: https://tools.ietf.org/html/rfc8439
+ use crate::GenerateSecret;
+ use crate::errors::UnknownCryptoError;
+ #[cfg(feature = "safe_api")]
+@@ -265,11 +263,6 @@ impl Zeroize for ChaCha20 {
+     fn zeroize(&mut self) {
+         self.state.iter_mut().zeroize();
+         self.keystreamblock.iter_mut().zeroize();
+-        self.blockoffset = 0;
+-        self.streampos = 0;
+-        // SECURITY: We've zeroed out the key, so producing any
+-        // further keystream would not be safe.
+-        self.exhausted = true;
+     }
+ }
+ 

@@ -1,0 +1,98 @@
+--- a/serdect/src/array.rs
++++ b/serdect/src/array.rs
+@@ -12,9 +12,10 @@
+ use core::fmt;
+ use core::marker::PhantomData;
+ 
++use serde::ser::SerializeTuple;
+ use serde::{Deserialize, Deserializer, Serialize, Serializer};
+ 
+-use crate::common::{self, LengthCheck, SliceVisitor, StrIntoBufVisitor};
++use crate::common::{LengthCheck, SliceVisitor, StrIntoBufVisitor};
+ 
+ #[cfg(feature = "zeroize")]
+ use zeroize::Zeroize;
+@@ -26,7 +27,17 @@ where
+     S: Serializer,
+     T: AsRef<[u8]>,
+ {
+-    common::serialize_hex_lower_or_bin(value, serializer)
++    if serializer.is_human_readable() {
++        crate::common::serialize_hex::<_, _, false>(value, serializer)
++    } else {
++        let mut seq = serializer.serialize_tuple(value.as_ref().len())?;
++
++        for byte in value.as_ref() {
++            seq.serialize_element(byte)?;
++        }
++
++        seq.end()
++    }
+ }
+ 
+ /// Serialize the given type as upper case hex when using human-readable
+@@ -36,7 +47,17 @@ where
+     S: Serializer,
+     T: AsRef<[u8]>,
+ {
+-    common::serialize_hex_upper_or_bin(value, serializer)
++    if serializer.is_human_readable() {
++        crate::common::serialize_hex::<_, _, true>(value, serializer)
++    } else {
++        let mut seq = serializer.serialize_tuple(value.as_ref().len())?;
++
++        for byte in value.as_ref() {
++            seq.serialize_element(byte)?;
++        }
++
++        seq.end()
++    }
+ }
+ 
+ struct ExactLength;
+--- a/serdect/src/slice.rs
++++ b/serdect/src/slice.rs
+@@ -3,14 +3,14 @@
+ use core::fmt;
+ use core::marker::PhantomData;
+ 
+-use serde::{Deserializer, Serializer};
++use serde::{Deserializer, Serialize, Serializer};
+ 
+-use crate::common::{self, LengthCheck, SliceVisitor, StrIntoBufVisitor};
++use crate::common::{LengthCheck, SliceVisitor, StrIntoBufVisitor};
+ 
+ #[cfg(feature = "alloc")]
+ use ::{
+     alloc::vec::Vec,
+-    serde::{Deserialize, Serialize},
++    serde::Deserialize,
+ };
+ 
+ #[cfg(feature = "alloc")]
+@@ -26,7 +26,11 @@ where
+     S: Serializer,
+     T: AsRef<[u8]>,
+ {
+-    common::serialize_hex_lower_or_bin(value, serializer)
++    if serializer.is_human_readable() {
++        crate::common::serialize_hex::<_, _, false>(value, serializer)
++    } else {
++        value.as_ref().serialize(serializer)
++    }
+ }
+ 
+ /// Serialize the given type as upper case hex when using human-readable
+@@ -36,7 +40,11 @@ where
+     S: Serializer,
+     T: AsRef<[u8]>,
+ {
+-    common::serialize_hex_upper_or_bin(value, serializer)
++    if serializer.is_human_readable() {
++        crate::common::serialize_hex::<_, _, true>(value, serializer)
++    } else {
++        value.as_ref().serialize(serializer)
++    }
+ }
+ 
+ struct UpperBound;

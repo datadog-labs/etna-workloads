@@ -1,0 +1,30 @@
+--- a/slatedb/src/sst_iter.rs
++++ b/slatedb/src/sst_iter.rs
+@@ -600,20 +600,13 @@ impl<'a> InternalSstIterator<'a> {
+                 }
+             } else {
+                 assert!(self.fetch_tasks.is_empty());
+-                // With spawn_fetches=true, running out of tasks means we've
+-                // exhausted the entire range.
+-                // With spawn_fetches=false, it only means the prefetch buffer
+-                // is drained, but there may still be blocks in the range, and
+-                // the caller is responsible for scheduling more fetches if
+-                // needed.
+-                if spawn_fetches {
+-                    match self.options.order {
+-                        IterationOrder::Ascending => {
+-                            assert_eq!(self.next_block_idx_to_fetch, self.block_idx_range.end);
+-                        }
+-                        IterationOrder::Descending => {
+-                            assert_eq!(self.next_block_idx_to_fetch, self.block_idx_range.start);
+-                        }
++                // For descending order, check that we've gone back to start
++                match self.options.order {
++                    IterationOrder::Ascending => {
++                        assert_eq!(self.next_block_idx_to_fetch, self.block_idx_range.end);
++                    }
++                    IterationOrder::Descending => {
++                        assert_eq!(self.next_block_idx_to_fetch, self.block_idx_range.start);
+                     }
+                 }
+                 return Ok(None);

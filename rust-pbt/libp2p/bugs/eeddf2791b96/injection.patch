@@ -1,0 +1,18 @@
+--- a/protocols/relay/src/copy_future.rs
++++ b/protocols/relay/src/copy_future.rs
+@@ -136,14 +136,7 @@ fn forward_data<S: AsyncBufRead + Unpin, D: AsyncWrite + Unpin>(
+     mut dst: &mut D,
+     cx: &mut Context<'_>,
+ ) -> Poll<io::Result<u64>> {
+-    let buffer = match Pin::new(&mut src).poll_fill_buf(cx)? {
+-        Poll::Ready(buffer) => buffer,
+-        Poll::Pending => {
+-            let _ = Pin::new(&mut dst).poll_flush(cx)?;
+-            return Poll::Pending;
+-        }
+-    };
+-
++    let buffer = ready!(Pin::new(&mut src).poll_fill_buf(cx))?;
+     if buffer.is_empty() {
+         ready!(Pin::new(&mut dst).poll_flush(cx))?;
+         ready!(Pin::new(&mut dst).poll_close(cx))?;

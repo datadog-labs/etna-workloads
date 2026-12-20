@@ -1,0 +1,97 @@
+--- a/bindings/uniffi/src/db.rs
++++ b/bindings/uniffi/src/db.rs
+@@ -150,7 +150,7 @@ impl Db {
+ 
+     /// Inserts or overwrites a value and returns metadata for the write.
+     ///
+-    /// Keys must be non-empty and at most `u32::MAX` bytes. Values must be at
++    /// Keys must be non-empty and at most `u16::MAX` bytes. Values must be at
+     /// most `u32::MAX` bytes.
+     pub async fn put(&self, key: Vec<u8>, value: Vec<u8>) -> Result<Arc<WriteHandle>, Error> {
+         validate_key_value(&key, &value)?;
+--- a/bindings/uniffi/src/error.rs
++++ b/bindings/uniffi/src/error.rs
+@@ -6,7 +6,7 @@ pub(crate) enum SlateDbError {
+     #[error("key cannot be empty")]
+     EmptyKey,
+ 
+-    #[error("key size must be <= u32::MAX")]
++    #[error("key size must be <= u16::MAX")]
+     KeyTooLarge,
+ 
+     #[error("value size must be <= u32::MAX")]
+--- a/bindings/uniffi/src/validation.rs
++++ b/bindings/uniffi/src/validation.rs
+@@ -4,7 +4,7 @@ pub(crate) fn validate_key(key: &[u8]) -> Result<(), SlateDbError> {
+     if key.is_empty() {
+         return Err(SlateDbError::EmptyKey);
+     }
+-    if u32::try_from(key.len()).is_err() {
++    if u16::try_from(key.len()).is_err() {
+         return Err(SlateDbError::KeyTooLarge);
+     }
+     Ok(())
+@@ -17,14 +17,3 @@ pub(crate) fn validate_key_value(key: &[u8], value: &[u8]) -> Result<(), SlateDb
+     }
+     Ok(())
+ }
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    #[test]
+-    fn test_accepts_key_larger_than_u16_max() {
+-        let key = vec![b'k'; u16::MAX as usize + 1];
+-        assert!(validate_key(&key).is_ok());
+-    }
+-}
+--- a/slatedb/src/batch.rs
++++ b/slatedb/src/batch.rs
+@@ -153,8 +153,8 @@ impl WriteBatch {
+ 
+         assert!(!key.is_empty(), "key cannot be empty");
+         assert!(
+-            key.len() <= u32::MAX as usize,
+-            "key size must be <= u32::MAX"
++            key.len() <= u16::MAX as usize,
++            "key size must be <= u16::MAX"
+         );
+         assert!(
+             value.len() <= u32::MAX as usize,
+@@ -166,7 +166,7 @@ impl WriteBatch {
+     ///
+     /// # Panics
+     /// - if the key is empty
+-    /// - if the key size is larger than u32::MAX
++    /// - if the key size is larger than u16::MAX
+     /// - if the value size is larger than u32::MAX
+     pub fn put<K, V>(&mut self, key: K, value: V)
+     where
+@@ -180,7 +180,7 @@ impl WriteBatch {
+     ///
+     /// # Panics
+     /// - if the key is empty
+-    /// - if the key size is larger than u32::MAX
++    /// - if the key size is larger than u16::MAX
+     /// - if the value size is larger than u32::MAX
+     pub fn put_with_options<K, V>(&mut self, key: K, value: V, options: &PutOptions)
+     where
+@@ -203,7 +203,7 @@ impl WriteBatch {
+     ///
+     /// # Panics
+     /// - if the key is empty
+-    /// - if the key size is larger than u32::MAX
++    /// - if the key size is larger than u16::MAX
+     /// - if the value size is larger than u32::MAX
+     pub fn put_bytes(&mut self, key: Bytes, value: Bytes) {
+         self.put_bytes_with_options(key, value, &PutOptions::default())
+@@ -214,7 +214,7 @@ impl WriteBatch {
+     ///
+     /// # Panics
+     /// - if the key is empty
+-    /// - if the key size is larger than u32::MAX
++    /// - if the key size is larger than u16::MAX
+     /// - if the value size is larger than u32::MAX
+     pub fn put_bytes_with_options(&mut self, key: Bytes, value: Bytes, options: &PutOptions) {
+         self.assert_kv(&key, &value);

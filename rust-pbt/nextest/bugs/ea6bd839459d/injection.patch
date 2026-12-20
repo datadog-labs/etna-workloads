@@ -1,0 +1,62 @@
+--- a/nextest-runner/src/config/core/imp.rs
++++ b/nextest-runner/src/config/core/imp.rs
+@@ -824,35 +824,18 @@ impl NextestConfig {
+         let mut store_dir = self.workspace_root.join(&self.inner.store.dir);
+         store_dir.push(name);
+ 
+-        // Grab the compiled data as well, furthest ancestor first so that the
+-        // profile itself ends up with the highest priority.
+-        let mut compiled_data = self.compiled.default.clone();
+-        for profile_name in inheritance_chain
+-            .iter()
+-            .rev()
+-            .map(|(ancestor, _)| *ancestor)
+-            .chain(std::iter::once(name))
+-        {
+-            // It is possible that a profile in the chain doesn't have any
+-            // compiled data associated with it. `compiled.other` is built only
+-            // from the config files that were read, so a profile that exists
+-            // solely in the embedded default config, such as `default-miri`,
+-            // doesn't have an entry in `compiled.other`. Ignore this case since
+-            // if there's no data, there's certainly no overrides.
+-            if let Some(data) = self.compiled.other.get(profile_name) {
+-                compiled_data = data.clone().chain(compiled_data);
+-            }
+-        }
++        // Grab the compiled data as well.
++        let compiled_data = match self.compiled.other.get(name) {
++            Some(data) => data.clone().chain(self.compiled.default.clone()),
++            None => self.compiled.default.clone(),
++        };
+ 
+         Ok(EarlyProfile {
+             name: name.to_owned(),
+             store_dir,
+             default_profile: &self.inner.default_profile,
+             custom_profile,
+-            inheritance_chain: inheritance_chain
+-                .into_iter()
+-                .map(|(_, profile)| profile)
+-                .collect(),
++            inheritance_chain,
+             test_groups: &self.inner.test_groups,
+             scripts: &self.inner.scripts,
+             compiled_data,
+@@ -1304,7 +1287,7 @@ impl NextestConfigImpl {
+     fn resolve_inheritance_chain(
+         &self,
+         profile_name: &str,
+-    ) -> Result<Vec<(&str, &CustomProfileImpl)>, ProfileNotFound> {
++    ) -> Result<Vec<&CustomProfileImpl>, ProfileNotFound> {
+         let mut chain = Vec::new();
+ 
+         // Start from the profile's parent, not the profile itself (the profile
+@@ -1316,7 +1299,7 @@ impl NextestConfigImpl {
+         while let Some(name) = curr {
+             let profile = self.get_profile(name)?;
+             if let Some(profile) = profile {
+-                chain.push((name, profile));
++                chain.push(profile);
+                 curr = profile.inherits.as_deref();
+             } else {
+                 // Reached the default profile -- stop.

@@ -1,0 +1,82 @@
+--- a/src/value.rs
++++ b/src/value.rs
+@@ -186,12 +186,12 @@ where
+         // element so we eat this
+         for _ in 0..len {
+             if let Node::String(key) = unsafe { self.de.next_() } {
+-                // Hash-backed objects (over 32 keys) dedupe, so repeated keys stay linear.
+-                if len > 32 {
+-                    res.insert(key.into(), self.parse());
+-                } else {
+-                    unsafe { res.insert_nocheck(key.into(), self.parse()) };
+-                }
++                #[cfg(not(feature = "value-no-dup-keys"))]
++                unsafe {
++                    res.insert_nocheck(key.into(), self.parse());
++                };
++                #[cfg(feature = "value-no-dup-keys")]
++                res.insert(key.into(), self.parse());
+             } else {
+                 unreachable!("parse_map: key needs to be a string");
+             }
+--- a/src/value/borrowed.rs
++++ b/src/value/borrowed.rs
+@@ -424,12 +424,12 @@ impl<'de> BorrowDeserializer<'de> {
+         // element so we eat this
+         for _ in 0..len {
+             if let Node::String(key) = unsafe { self.0.next_() } {
+-                // Hash-backed objects (over 32 keys) dedupe, so repeated keys stay linear.
+-                if len > 32 {
+-                    res.insert(key.into(), self.parse());
+-                } else {
+-                    unsafe { res.insert_nocheck(key.into(), self.parse()) };
+-                }
++                #[cfg(not(feature = "value-no-dup-keys"))]
++                unsafe {
++                    res.insert_nocheck(key.into(), self.parse());
++                };
++                #[cfg(feature = "value-no-dup-keys")]
++                res.insert(key.into(), self.parse());
+             } else {
+                 unreachable!("parse_map: key not a string");
+             }
+@@ -486,12 +486,12 @@ impl<'tape, 'de> BorrowSliceDeserializer<'tape, 'de> {
+         // element so we eat this
+         for _ in 0..len {
+             if let Node::String(key) = unsafe { self.next_() } {
+-                // Hash-backed objects (over 32 keys) dedupe, so repeated keys stay linear.
+-                if len > 32 {
+-                    res.insert(key.into(), self.parse());
+-                } else {
+-                    unsafe { res.insert_nocheck(key.into(), self.parse()) };
+-                }
++                #[cfg(not(feature = "value-no-dup-keys"))]
++                unsafe {
++                    res.insert_nocheck(key.into(), self.parse());
++                };
++                #[cfg(feature = "value-no-dup-keys")]
++                res.insert(key.into(), self.parse());
+             } else {
+                 unreachable!("parse_map: key needs to be a string");
+             }
+--- a/src/value/owned.rs
++++ b/src/value/owned.rs
+@@ -335,12 +335,12 @@ impl<'de> OwnedDeserializer<'de> {
+ 
+         for _ in 0..len {
+             if let Node::String(key) = unsafe { self.de.next_() } {
+-                // Hash-backed objects (over 32 keys) dedupe, so repeated keys stay linear.
+-                if len > 32 {
+-                    res.insert(key.into(), self.parse());
+-                } else {
+-                    unsafe { res.insert_nocheck(key.into(), self.parse()) };
+-                }
++                #[cfg(not(feature = "value-no-dup-keys"))]
++                unsafe {
++                    res.insert_nocheck(key.into(), self.parse());
++                };
++                #[cfg(feature = "value-no-dup-keys")]
++                res.insert(key.into(), self.parse());
+             } else {
+                 unreachable!("parse_map: key needs to be a string");
+             }

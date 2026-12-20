@@ -1,0 +1,69 @@
+--- a/tls_codec/src/arrays.rs
++++ b/tls_codec/src/arrays.rs
+@@ -11,8 +11,14 @@ impl<const LEN: usize> Serialize for [u8; LEN] {
+     #[cfg(feature = "std")]
+     #[inline]
+     fn tls_serialize<W: Write>(&self, writer: &mut W) -> Result<usize, Error> {
+-        writer.write_all(self)?;
+-        Ok(LEN)
++        let written = writer.write(self)?;
++        if written == LEN {
++            Ok(written)
++        } else {
++            Err(Error::InvalidWriteLength(format!(
++                "Expected to write {LEN} bytes but only {written} were written."
++            )))
++        }
+     }
+ }
+ 
+--- a/tls_codec/src/lib.rs
++++ b/tls_codec/src/lib.rs
+@@ -78,9 +78,6 @@ pub enum Error {
+     InvalidVectorLength,
+ 
+     /// Error writing everything out.
+-    ///
+-    /// **Deprecated:** This error variant is not returned anymore and only kept to avoid breaking
+-    /// existing code.
+     InvalidWriteLength(String),
+ 
+     /// Invalid input when trying to decode a primitive integer.
+--- a/tls_codec/src/primitives.rs
++++ b/tls_codec/src/primitives.rs
+@@ -32,7 +32,8 @@ impl<T: Serialize> Serialize for Option<T> {
+     fn tls_serialize<W: Write>(&self, writer: &mut W) -> Result<usize, Error> {
+         match self {
+             Some(e) => {
+-                writer.write_all(&[1])?;
++                let written = writer.write(&[1])?;
++                debug_assert_eq!(written, 1);
+                 e.tls_serialize(writer).map(|l| l + 1)
+             }
+             None => {
+@@ -156,9 +157,9 @@ macro_rules! impl_unsigned {
+             #[cfg(feature = "std")]
+             #[inline]
+             fn tls_serialize<W: Write>(&self, writer: &mut W) -> Result<usize, Error> {
+-                let bytes = &self.to_be_bytes();
+-                writer.write_all(bytes)?;
+-                Ok($bytes)
++                let written = writer.write(&self.to_be_bytes())?;
++                debug_assert_eq!(written, $bytes);
++                Ok(written)
+             }
+         }
+ 
+--- a/tls_codec/src/tls_vec.rs
++++ b/tls_codec/src/tls_vec.rs
+@@ -188,9 +188,7 @@ macro_rules! impl_byte_serialize {
+             let mut written = <$size as Serialize>::tls_serialize(&<$size>::try_from(byte_length).unwrap(), writer)?;
+ 
+             // Now serialize the elements
+-            let bytes = $self.as_slice();
+-            writer.write_all(bytes)?;
+-            written += bytes.len();
++            written += writer.write($self.as_slice())?;
+ 
+             $self.assert_written_bytes(tls_serialized_len, written)?;
+             Ok(written)

@@ -1,0 +1,342 @@
+--- a/src/serde/se.rs
++++ b/src/serde/se.rs
+@@ -94,7 +94,11 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        iomap!(self.s.write(b"]"))
++        if self.first {
++            Ok(())
++        } else {
++            iomap!(self.s.write(b"]"))
++        }
+     }
+ }
+ 
+@@ -122,7 +126,11 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        iomap!(self.s.write(b"]"))
++        if self.first {
++            Ok(())
++        } else {
++            iomap!(self.s.write(b"]"))
++        }
+     }
+ }
+ 
+@@ -150,7 +158,11 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        iomap!(self.s.write(b"]"))
++        if self.first {
++            Ok(())
++        } else {
++            iomap!(self.s.write(b"]"))
++        }
+     }
+ }
+ 
+@@ -178,13 +190,18 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        iomap!(self.s.write(b"]}"))
++        if self.first {
++            iomap!(self.s.write(b"}"))
++        } else {
++            iomap!(self.s.write(b"]}"))
++        }
+     }
+ }
+ 
+ struct SerializeMap<'serializer, W: Write + 'serializer> {
+     s: &'serializer mut Serializer<W>,
+     first: bool,
++    wrote_closing: bool,
+ }
+ 
+ impl<W> ser::SerializeMap for SerializeMap<'_, W>
+@@ -224,7 +241,11 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        iomap!(self.s.write(b"}"))
++        if self.wrote_closing {
++            Ok(())
++        } else {
++            iomap!(self.s.write(b"}"))
++        }
+     }
+ }
+ 
+@@ -496,7 +517,11 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        iomap!(self.s.write(b"}"))
++        if self.first {
++            Ok(())
++        } else {
++            iomap!(self.s.write(b"}"))
++        }
+     }
+ }
+ 
+@@ -536,7 +561,13 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        iomap!(self.s.write(b"}}"))
++        iomap!(self.s.write(b"}")).and_then(move |()| {
++            if self.first {
++                Ok(())
++            } else {
++                iomap!(self.s.write(b"}"))
++            }
++        })
+     }
+ }
+ 
+@@ -697,8 +728,13 @@ where
+         .and_then(|()| iomap!(self.write(b"}")))
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+-    fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
+-        iomap!(self.write(b"[")).map(move |()| SerializeSeq {
++    fn serialize_seq(self, len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
++        if len == Some(0) {
++            iomap!(self.write(b"[]"))
++        } else {
++            iomap!(self.write(b"["))
++        }
++        .map(move |()| SerializeSeq {
+             s: self,
+             first: true,
+         })
+@@ -735,10 +771,18 @@ where
+     }
+ 
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+-    fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
+-        iomap!(self.write(b"{")).map(move |()| SerializeMap {
++    fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
++        let mut wrote_closing = false;
++        if len == Some(0) {
++            wrote_closing = true;
++            iomap!(self.write(b"{}"))
++        } else {
++            iomap!(self.write(b"{"))
++        }
++        .map(move |()| SerializeMap {
+             s: self,
+             first: true,
++            wrote_closing,
+         })
+     }
+ 
+@@ -757,16 +801,23 @@ where
+         _name: &'static str,
+         _variant_index: u32,
+         variant: &'static str,
+-        _len: usize,
++        len: usize,
+     ) -> Result<Self::SerializeStructVariant, Self::Error> {
+         iomap!(
+             self.write(b"{")
+                 .and_then(|()| self.write_simple_string(variant))
+-                .and_then(|()| self.write(b":{"))
++                .and_then(|()| self.write(b":"))
+         )
+-        .map(move |()| SerializeStructVariant {
+-            s: self,
+-            first: true,
++        .and_then(move |()| {
++            if len == 0 {
++                iomap!(self.write(b"{}"))
++            } else {
++                iomap!(self.write(b"{"))
++            }
++            .map(move |()| SerializeStructVariant {
++                s: self,
++                first: true,
++            })
+         })
+     }
+ }
+--- a/src/serde/se/pp.rs
++++ b/src/serde/se/pp.rs
+@@ -132,10 +132,10 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        self.s.dedent();
+         if self.first {
+-            iomap!(self.s.write(b"]"))
++            Ok(())
+         } else {
++            self.s.dedent();
+             iomap!(self.s.new_line().and_then(|()| self.s.write(b"]")))
+         }
+     }
+@@ -166,10 +166,10 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        self.s.dedent();
+         if self.first {
+-            iomap!(self.s.write(b"]"))
++            Ok(())
+         } else {
++            self.s.dedent();
+             iomap!(self.s.new_line().and_then(|()| self.s.write(b"]")))
+         }
+     }
+@@ -200,10 +200,10 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        self.s.dedent();
+         if self.first {
+-            iomap!(self.s.write(b"]"))
++            Ok(())
+         } else {
++            self.s.dedent();
+             iomap!(self.s.new_line().and_then(|()| self.s.write(b"]")))
+         }
+     }
+@@ -234,11 +234,10 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        // close the array of fields, then the `{"Variant": ...}` object around it
+-        self.s.dedent();
+-        if self.first {
+-            iomap!(self.s.write(b"]"))?;
+-        } else {
++        // close the array of fields (`serialize_seq` wrote `[`, or `[]` for no fields), then the
++        // object `{"Variant": ...}` opened by `serialize_tuple_variant`
++        if !self.first {
++            self.s.dedent();
+             iomap!(self.s.new_line().and_then(|()| self.s.write(b"]")))?;
+         }
+         self.s.dedent();
+@@ -522,10 +521,10 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        self.s.dedent();
+         if self.first {
+-            iomap!(self.s.write(b"}"))
++            Ok(())
+         } else {
++            self.s.dedent();
+             iomap!(self.s.new_line().and_then(|()| self.s.write(b"}")))
+         }
+     }
+@@ -566,10 +565,10 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        self.s.dedent();
+         if self.first {
+-            iomap!(self.s.write(b"}"))
++            Ok(())
+         } else {
++            self.s.dedent();
+             iomap!(self.s.new_line().and_then(|()| self.s.write(b"}")))
+         }
+     }
+@@ -616,14 +615,16 @@ where
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+     fn end(self) -> Result<Self::Ok, Self::Error> {
+-        if self.first {
+-            iomap!(self.s.write(b"}"))?;
+-        } else {
+-            self.s.dedent();
+-            iomap!(self.s.new_line().and_then(|()| self.s.write(b"}")))?;
+-        }
+         self.s.dedent();
+-        iomap!(self.s.new_line().and_then(|()| self.s.write(b"}")))
++        iomap!(self.s.new_line().and_then(|()| self.s.write(b"}"))).and_then(move |()| {
++            if self.first {
++                Ok(())
++            } else {
++                self.s.dedent();
++
++                iomap!(self.s.new_line().and_then(|()| self.s.write(b"}")))
++            }
++        })
+     }
+ }
+ 
+@@ -788,9 +789,14 @@ where
+         .and_then(|()| iomap!(self.write(b"}")))
+     }
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+-    fn serialize_seq(self, _len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
+-        self.indent();
+-        iomap!(self.write(b"[")).map(move |()| SerializeSeq {
++    fn serialize_seq(self, len: Option<usize>) -> Result<Self::SerializeSeq, Self::Error> {
++        if len == Some(0) {
++            iomap!(self.write(b"[]"))
++        } else {
++            self.indent();
++            iomap!(self.write(b"["))
++        }
++        .map(move |()| SerializeSeq {
+             s: self,
+             first: true,
+         })
+@@ -829,9 +835,14 @@ where
+     }
+ 
+     #[cfg_attr(not(feature = "no-inline"), inline)]
+-    fn serialize_map(self, _len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
+-        self.indent();
+-        iomap!(self.write(b"{")).map(move |()| SerializeMap {
++    fn serialize_map(self, len: Option<usize>) -> Result<Self::SerializeMap, Self::Error> {
++        if len == Some(0) {
++            iomap!(self.write(b"{}"))
++        } else {
++            self.indent();
++            iomap!(self.write(b"{"))
++        }
++        .map(move |()| SerializeMap {
+             s: self,
+             first: true,
+         })
+@@ -852,18 +863,25 @@ where
+         _name: &'static str,
+         _variant_index: u32,
+         variant: &'static str,
+-        _len: usize,
++        len: usize,
+     ) -> Result<Self::SerializeStructVariant, Self::Error> {
+         self.indent();
+         iomap!(
+             self.write(b"{")
+                 .and_then(|()| self.new_line())
+                 .and_then(|()| self.write_simple_string(variant))
+-                .and_then(|()| self.write(b": {"))
++                .and_then(|()| self.write(b": "))
+         )
+-        .map(move |()| SerializeStructVariant {
+-            s: self,
+-            first: true,
++        .and_then(move |()| {
++            if len == 0 {
++                iomap!(self.write(b"{}"))
++            } else {
++                iomap!(self.write(b"{"))
++            }
++            .map(move |()| SerializeStructVariant {
++                s: self,
++                first: true,
++            })
+         })
+     }
+ }

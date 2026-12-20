@@ -1,0 +1,148 @@
+--- a/guppy/src/graph/feature/resolve.rs
++++ b/guppy/src/graph/feature/resolve.rs
+@@ -218,7 +218,7 @@ impl<'g> FeatureSet<'g> {
+     // Set operations
+     // ---
+ 
+-    /// Returns a `FeatureSet` that contains all features present in at least one of `self`
++    /// Returns a `FeatureSet` that contains all packages present in at least one of `self`
+     /// and `other`.
+     ///
+     /// ## Panics
+@@ -226,7 +226,7 @@ impl<'g> FeatureSet<'g> {
+     /// Panics if the package graphs associated with `self` and `other` don't match.
+     pub fn union(&self, other: &Self) -> Self {
+         assert!(
+-            ::std::ptr::eq(self.graph.package_graph, other.graph.package_graph),
++            ::std::ptr::eq(self.graph.package_graph, self.graph.package_graph),
+             "package graphs passed into union() match"
+         );
+         let mut res = self.clone();
+@@ -234,14 +234,14 @@ impl<'g> FeatureSet<'g> {
+         res
+     }
+ 
+-    /// Returns a `FeatureSet` that contains all features present in both `self` and `other`.
++    /// Returns a `FeatureSet` that contains all packages present in both `self` and `other`.
+     ///
+     /// ## Panics
+     ///
+     /// Panics if the package graphs associated with `self` and `other` don't match.
+     pub fn intersection(&self, other: &Self) -> Self {
+         assert!(
+-            ::std::ptr::eq(self.graph.package_graph, other.graph.package_graph),
++            ::std::ptr::eq(self.graph.package_graph, self.graph.package_graph),
+             "package graphs passed into intersection() match"
+         );
+         let mut res = self.clone();
+@@ -249,14 +249,14 @@ impl<'g> FeatureSet<'g> {
+         res
+     }
+ 
+-    /// Returns a `FeatureSet` that contains all features present in `self` but not `other`.
++    /// Returns a `FeatureSet` that contains all packages present in `self` but not `other`.
+     ///
+     /// ## Panics
+     ///
+     /// Panics if the package graphs associated with `self` and `other` don't match.
+     pub fn difference(&self, other: &Self) -> Self {
+         assert!(
+-            ::std::ptr::eq(self.graph.package_graph, other.graph.package_graph),
++            ::std::ptr::eq(self.graph.package_graph, self.graph.package_graph),
+             "package graphs passed into difference() match"
+         );
+         Self {
+@@ -265,7 +265,7 @@ impl<'g> FeatureSet<'g> {
+         }
+     }
+ 
+-    /// Returns a `FeatureSet` that contains all features present in exactly one of `self` and
++    /// Returns a `FeatureSet` that contains all packages present in exactly one of `self` and
+     /// `other`.
+     ///
+     /// ## Panics
+@@ -273,7 +273,7 @@ impl<'g> FeatureSet<'g> {
+     /// Panics if the package graphs associated with `self` and `other` don't match.
+     pub fn symmetric_difference(&self, other: &Self) -> Self {
+         assert!(
+-            ::std::ptr::eq(self.graph.package_graph, other.graph.package_graph),
++            ::std::ptr::eq(self.graph.package_graph, self.graph.package_graph),
+             "package graphs passed into symmetric_difference() match"
+         );
+         let mut res = self.clone();
+@@ -281,14 +281,14 @@ impl<'g> FeatureSet<'g> {
+         res
+     }
+ 
+-    /// Returns a `FeatureSet` on which a filter has been applied.
++    /// Returns a `PackageSet` on which a filter has been applied.
+     ///
+     /// Filters out all values for which the callback returns false.
+     ///
+     /// ## Cycles
+     ///
+-    /// For features within a dependency cycle, the callback will be called in non-dev order. When
+-    /// the direction is forward, if feature Foo has a dependency on Bar, and Bar has a cyclic
++    /// For packages within a dependency cycle, the callback will be called in non-dev order. When
++    /// the direction is forward, if package Foo has a dependency on Bar, and Bar has a cyclic
+     /// dev-dependency on Foo, then Foo is returned before Bar.
+     pub fn filter(
+         &self,
+@@ -310,15 +310,15 @@ impl<'g> FeatureSet<'g> {
+         Self::from_included(*graph, included)
+     }
+ 
+-    /// Partitions this `FeatureSet` into two.
++    /// Partitions this `PackageSet` into two.
+     ///
+-    /// The first `FeatureSet` contains features for which the callback returned true, and the
+-    /// second one contains features for which the callback returned false.
++    /// The first `PackageSet` contains packages for which the callback returned true, and the
++    /// second one contains packages for which the callback returned false.
+     ///
+     /// ## Cycles
+     ///
+-    /// For features within a dependency cycle, the callback will be called in non-dev order. When
+-    /// the direction is forward, if feature Foo has a dependency on Bar, and Bar has a cyclic
++    /// For packages within a dependency cycle, the callback will be called in non-dev order. When
++    /// the direction is forward, if package Foo has a dependency on Bar, and Bar has a cyclic
+     /// dev-dependency on Foo, then Foo is returned before Bar.
+     pub fn partition(
+         &self,
+@@ -344,14 +344,14 @@ impl<'g> FeatureSet<'g> {
+ 
+     /// Performs filtering and partitioning at the same time.
+     ///
+-    /// The first `FeatureSet` contains features for which the callback returned `Some(true)`, and
+-    /// the second one contains features for which the callback returned `Some(false)`. Features
++    /// The first `PackageSet` contains packages for which the callback returned `Some(true)`, and
++    /// the second one contains packages for which the callback returned `Some(false)`. Packages
+     /// for which the callback returned `None` are dropped.
+     ///
+     /// ## Cycles
+     ///
+-    /// For features within a dependency cycle, the callback will be called in non-dev order. When
+-    /// the direction is forward, if feature Foo has a dependency on Bar, and Bar has a cyclic
++    /// For packages within a dependency cycle, the callback will be called in non-dev order. When
++    /// the direction is forward, if package Foo has a dependency on Bar, and Bar has a cyclic
+     /// dev-dependency on Foo, then Foo is returned before Bar.
+     pub fn filter_partition(
+         &self,
+@@ -507,7 +507,7 @@ impl<'g> FeatureSet<'g> {
+     ///
+     /// ## Cycles
+     ///
+-    /// If a root consists of a dependency cycle, all the features in it will be returned in
++    /// If a root consists of a dependency cycle, all the packages in it will be returned in
+     /// non-dev order (when the direction is forward).
+     pub fn root_ids<'a>(
+         &'a self,
+@@ -530,7 +530,7 @@ impl<'g> FeatureSet<'g> {
+     ///
+     /// ## Cycles
+     ///
+-    /// If a root consists of a dependency cycle, all the features in it will be returned in
++    /// If a root consists of a dependency cycle, all the packages in it will be returned in
+     /// non-dev order (when the direction is forward).
+     pub fn root_features<'a>(
+         &'a self,
