@@ -1,0 +1,27 @@
+--- a/src/modular/safegcd.rs
++++ b/src/modular/safegcd.rs
+@@ -343,23 +343,12 @@ const fn shr_in_place_wide<const L: usize, const H: usize>(
+ 
+ /// Calculate the maximum number of iterations required according to
+ /// safegcd-bounds: <https://github.com/sipa/safegcd-bounds>
+-///
+-/// Computed in `u64` because `45907 * bits + 30179` exceeds `u32::MAX` once `bits >= 93558`.
+-/// The count itself (about `2.3 * bits`) only exceeds `u32::MAX` for `bits` above `1864517463`,
+-/// which panics rather than wrapping.
+ // NOTE: the division is non-constant-time, but this is used to compute the number of iterations we
+ // perform which is leaked in timing information
+ #[inline]
+ #[allow(clippy::integer_division_remainder_used, reason = "public parameter")]
+-#[allow(clippy::cast_lossless, reason = "`const fn`")]
+-#[allow(clippy::cast_possible_truncation, reason = "checked by the assertion")]
+ const fn iterations(bits: u32) -> u32 {
+-    let iterations = (45907 * bits as u64 + 30179) / 19929;
+-    assert!(
+-        iterations <= u32::MAX as u64,
+-        "precision too large for safegcd"
+-    );
+-    iterations as u32
++    (45907 * bits + 30179) / 19929
+ }
+ 
+ /// A `Uint` which carries a separate sign in order to maintain the same range.

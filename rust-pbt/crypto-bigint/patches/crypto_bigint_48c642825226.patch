@@ -1,0 +1,41 @@
+--- a/src/uint/mul/karatsuba.rs
++++ b/src/uint/mul/karatsuba.rs
+@@ -365,29 +365,21 @@ pub const fn wrapping_mul(lhs: &UintRef, rhs: &UintRef, out: &mut UintRef, add:
+             };
+             let (y0, y1) = y.leading(y_len).split_at(LIMBS);
+ 
++            let z0 = widening_mul_fixed::<LIMBS, LIMBS>(x0, y0);
+             let (assign, tail) = out.split_at_mut(if out.nlimbs() < LIMBS * 2 {
+                 out.nlimbs()
+             } else {
+                 LIMBS * 2
+             });
+-
+-            let mut carry = if assign.nlimbs() < LIMBS * 2 {
+-                if !add {
+-                    assign.fill(Limb::ZERO);
+-                }
+-                schoolbook::wrapping_mul_add(x0.as_limbs(), y0.as_limbs(), assign.as_mut_limbs())
++            let (lo, hi) = assign.split_at_mut(LIMBS);
++            let mut carry = if add {
++                let mut carry = lo.carrying_add_assign(z0.0.as_uint_ref(), Limb::ZERO);
++                carry = hi.carrying_add_assign(z0.1.as_uint_ref().leading(hi.nlimbs()), carry);
++                tail.add_assign_limb(carry)
+             } else {
+-                let z0 = widening_mul_fixed::<LIMBS, LIMBS>(x0, y0);
+-                let (lo, hi) = assign.split_at_mut(LIMBS);
+-                if add {
+-                    let mut carry = lo.carrying_add_assign(z0.0.as_uint_ref(), Limb::ZERO);
+-                    carry = hi.carrying_add_assign(z0.1.as_uint_ref().leading(hi.nlimbs()), carry);
+-                    tail.add_assign_limb(carry)
+-                } else {
+-                    lo.copy_from(z0.0.as_uint_ref());
+-                    hi.copy_from(z0.1.as_uint_ref().leading(hi.nlimbs()));
+-                    Limb::ZERO
+-                }
++                lo.copy_from(z0.0.as_uint_ref());
++                hi.copy_from(z0.1.as_uint_ref().leading(hi.nlimbs()));
++                Limb::ZERO
+             };
+ 
+             // Add x1y•b if necessary.
