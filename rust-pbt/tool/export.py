@@ -17,6 +17,7 @@ import analyze_etna as A  # noqa
 import confirm as C  # noqa
 
 OUT = Path(sys.argv[1]) if len(sys.argv) > 1 else E.HOME / "export" / "rust-pbt"
+TARGETS = Path(sys.argv[2]) if len(sys.argv) > 2 else Path(__file__).parent / "targets.tsv"
 TOOL_FILES = ["etna.py", "runner_patch.py", "coverage.py", "triage.py", "adapt_rs.py", "anchor.py", "confirm.py",
               "analyze_etna.py", "export.py", "targets.tsv", "runner-config.sh"]
 
@@ -35,6 +36,14 @@ INFO = {  # crate dir, upstream url, licence (SPDX), licence files at the tag
     "rust-crdt": ("crdts", "https://github.com/rust-crdt/rust-crdt", "Apache-2.0"),
     "num-bigint": ("num-bigint", "https://github.com/rust-num/num-bigint", "MIT OR Apache-2.0"),
 }
+
+DIRMAP = {"formats": "rustcrypto-formats", "elliptic-curves": "rustcrypto-elliptic-curves", "flate2-rs": "flate2",
+          "rust-libp2p": "libp2p", "criterion.rs": "criterion", "lexpr-rs": "lexpr", "rust_radix_trie": "radix_trie",
+          "atoi-rs": "atoi", "liblzma-rs": "liblzma", "parity-common": "parity-common", "rust-multiaddr": "multiaddr"}
+_i2 = Path(__file__).parent / "info2.json"
+if _i2.exists():
+    for _n, (_u, _l) in json.loads(_i2.read_text()).items():
+        INFO.setdefault(_n, (DIRMAP.get(_n, _n), _u, _l))
 
 DD_NOTICE = """Datadog etna-workloads: rust-pbt/{d}
 Copyright 2026-Present Datadog, Inc.
@@ -164,6 +173,12 @@ def write_bin(w, t, d, url, sub):
     tag = t.meta["tag"]
     lock = f"{sub}/Cargo.lock" if sub else "Cargo.lock"
     feats = t.meta["features"]
+    sha = t.meta["sha"]
+    if tag == "etna-base":  # no usable release tag: a pinned commit of the default branch
+        clone = (f'git clone --quiet {url}.git "$dest"\n'
+                 f'git -C "$dest" checkout --quiet {sha}')
+    else:
+        clone = f'git clone --quiet --depth 1 --branch {tag} {url}.git "$dest"'
     (w / "bin" / "setup.sh").write_text(f"""#!/bin/bash
 # Make a Marauders project out of {d} {tag} and this workload's bugs.
 #   bin/setup.sh <dest>
@@ -172,7 +187,7 @@ set -eu
 here="$(cd "$(dirname "$0")/.." && pwd)"
 dest="${{1:?usage: bin/setup.sh <dest>}}"
 if [ -e "$dest" ]; then echo "$dest already exists" >&2; exit 1; fi
-git clone --quiet --depth 1 --branch {tag} {url}.git "$dest"
+{clone}
 cp "$here/Cargo.lock" "$dest/{lock}"   # the lockfile every result was produced with
 cp -R "$here/patches" "$dest/patches"
 cp "$here/marauder.toml" "$dest/marauder.toml"
@@ -221,7 +236,27 @@ def license_files(t):
     sub = t.meta.get("subdir")
     if sub:
         names += [f"{sub}/{n}" for n in git(t, "ls-tree", "--name-only", f"{t.meta['tag']}:{sub}").split()]
-    return [n for n in names if re.match(r"(.*/)?(LICEN[SC]E|COPYING)", n, re.I)]
+    found = [n for n in names if re.match(r"(.*/)?(LICEN[SC]E|COPYING)", n, re.I)]
+    if found:
+        return found
+    # no top-level licence (e.g. RustCrypto monorepos): the licence files of the
+    # sub-crates this workload's injections touch, one copy per distinct text
+    alln = git(t, "ls-tree", "-r", "--name-only", t.meta["tag"]).split()
+    lic = [n for n in alln if re.match(r"(.*/)?(LICEN[SC]E|COPYING)[^/]*$", n, re.I)]
+    touched = set()
+    for p in (t.st / "bugs").glob("*/injection.patch"):
+        touched |= set(re.findall(r"^\+\+\+ b/(\S+)", p.read_text(), re.M))
+    dirs = {str(Path(n).parent) for n in lic}
+    keep, seen = [], set()
+    for n in sorted(lic):
+        dn = str(Path(n).parent)
+        if any(f.startswith(dn + "/") for f in touched):
+            txt = git(t, "show", f"{t.meta['tag']}:{n}")
+            h = hash(re.sub(r"\s+", " ", txt))
+            if h not in seen:
+                seen.add(h)
+                keep.append(n)
+    return keep
 
 
 def write_license(w, t, d, url, lic):
@@ -262,7 +297,7 @@ def copyright_line(t, files):
 
 
 def write_readme(w, t, d, url, lic, rows, prov, caught):
-    tag = t.meta["tag"]
+    tag = t.meta["tag"] if t.meta["tag"] != "etna-base" else f"commit {t.meta['sha'][:12]}"
     n = len(rows)
     years = collections.Counter(m["fix_date"][:4] for _, m, *_ in rows)
     sym = collections.Counter(m["symptom"] for _, m, *_ in rows)
@@ -310,7 +345,7 @@ def write_readme(w, t, d, url, lic, rows, prov, caught):
 def main():
     OUT.mkdir(parents=True, exist_ok=True)
     made = []
-    for line in open(Path(__file__).parent / "targets.tsv"):
+    for line in open(TARGETS):
         if line.startswith("#") or not line.strip():
             continue
         r = export_target(line.split("\t")[0], OUT)

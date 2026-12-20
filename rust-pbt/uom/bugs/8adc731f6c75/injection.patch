@@ -1,0 +1,97 @@
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -451,10 +451,8 @@ pub trait Conversion<V> {
+ /// * `V`: Underlying storage type trait is implemented for.
+ ///
+ /// [factor]: https://jcgm.bipm.org/vim/en/1.24.html
+-#[allow(unused_qualifications)] // lib:cmp::PartialOrder false positive.
+ pub trait ConversionFactor<V>:
+-    lib::cmp::PartialOrd
+-    + lib::ops::Add<Self, Output = Self>
++    lib::ops::Add<Self, Output = Self>
+     + lib::ops::Sub<Self, Output = Self>
+     + lib::ops::Mul<Self, Output = Self>
+     + lib::ops::Div<Self, Output = Self>
+--- a/src/si/time.rs
++++ b/src/si/time.rs
+@@ -120,7 +120,7 @@ where
+ 
+     fn try_from(duration: Duration) -> Result<Self, Self::Error> {
+         let secs = V::from_u64(duration.as_secs());
+-        let nanos = V::from_u32(duration.subsec_nanos());
++        let nanos = V::from_u32(duration.subsec_micros());
+ 
+         match (secs, nanos) {
+             (Some(secs), Some(nanos)) => {
+--- a/src/system.rs
++++ b/src/system.rs
+@@ -299,23 +299,16 @@ macro_rules! system {
+         where
+             D: Dimension + ?Sized,
+             U: Units<V> + ?Sized,
+-            V: $crate::Conversion<V>,
++            V: $crate::Conversion<V> + $crate::lib::ops::Mul<V, Output = V>,
+             N: $crate::Conversion<V, T = V::T>,
+         {
+             use $crate::typenum::Integer;
+-            use $crate::{Conversion, ConversionFactor};
+-
+-            let v = v.conversion();
+-            let n_coef = N::coefficient();
+-            let f = V::coefficient() $(* U::$name::coefficient().powi(D::$symbol::to_i32()))+;
+-            let n_cons = N::constant($crate::ConstantOp::Sub);
++            use $crate::Conversion;
++            use $crate::ConversionFactor;
+ 
+-            if n_coef < f {
+-                (v * (f / n_coef) - n_cons).value()
+-            }
+-            else {
+-                (v / (n_coef / f) - n_cons).value()
+-            }
++            (v.conversion() $(* U::$name::coefficient().powi(D::$symbol::to_i32()))+
++                    / N::coefficient() - N::constant($crate::ConstantOp::Sub))
++                .value()
+         }
+ 
+         /// Convert a value from the given unit to base units.
+@@ -330,23 +323,16 @@ macro_rules! system {
+         where
+             D: Dimension + ?Sized,
+             U: Units<V> + ?Sized,
+-            V: $crate::Conversion<V>,
++            V: $crate::Conversion<V> + $crate::lib::ops::Mul<V, Output = V>,
+             N: $crate::Conversion<V, T = V::T>,
+         {
+             use $crate::typenum::Integer;
+-            use $crate::{Conversion, ConversionFactor};
+-
+-            let v = v.conversion();
+-            let n_coef = N::coefficient();
+-            let f = V::coefficient() $(* U::$name::coefficient().powi(D::$symbol::to_i32()))+;
+-            let n_cons = N::constant($crate::ConstantOp::Add);
++            use $crate::Conversion;
++            use $crate::ConversionFactor;
+ 
+-            if n_coef >= f {
+-                ((v + n_cons) * (n_coef / f)).value()
+-            }
+-            else {
+-                (((v + n_cons) * n_coef) / f).value()
+-            }
++            ((v.conversion() + N::constant($crate::ConstantOp::Add)) * N::coefficient()
++                    / (V::coefficient() $(* U::$name::coefficient().powi(D::$symbol::to_i32()))+))
++                .value()
+         }
+ 
+         autoconvert_test! {
+@@ -367,7 +353,8 @@ macro_rules! system {
+             V: $crate::Conversion<V> + $crate::lib::ops::Mul<V, Output = V>,
+         {
+             use $crate::typenum::Integer;
+-            use $crate::{Conversion, ConversionFactor};
++            use $crate::Conversion;
++            use $crate::ConversionFactor;
+ 
+             (v.conversion() $(* Ur::$name::coefficient().powi(D::$symbol::to_i32())
+                     / Ul::$name::coefficient().powi(D::$symbol::to_i32()))+)
