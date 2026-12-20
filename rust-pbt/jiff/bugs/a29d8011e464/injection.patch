@@ -1,0 +1,37 @@
+--- a/crates/jiff-core/src/timestamp.rs
++++ b/crates/jiff-core/src/timestamp.rs
+@@ -564,9 +564,8 @@ impl Timestamp {
+     /// If this would result in a timestamp outside of its boundaries, then
+     /// this returns an error.
+     ///
+-    /// The result is normalized so that its non-zero seconds and nanoseconds
+-    /// have the same sign. Crossing the Unix epoch may therefore change the
+-    /// nanosecond component.
++    /// The nanosecond component of the timestamp returned is guaranteed to
++    /// match the nanosecond component of `self`.
+     ///
+     /// # Examples
+     ///
+@@ -585,11 +584,6 @@ impl Timestamp {
+     /// assert_eq!(ts.checked_add_seconds(1), Ok(mkts(124, 999_999_999)));
+     /// assert_eq!(ts.checked_add_seconds(-1), Ok(mkts(122, 999_999_999)));
+     ///
+-    /// let ts = mkts(-1, -500_000_000);
+-    /// assert_eq!(ts.checked_add_seconds(2), Ok(mkts(0, 500_000_000)));
+-    /// let ts = mkts(1, 500_000_000);
+-    /// assert_eq!(ts.checked_add_seconds(-2), Ok(mkts(0, -500_000_000)));
+-    ///
+     /// assert!(ts.checked_add_seconds(i64::MIN).is_err());
+     /// assert!(ts.checked_add_seconds(i64::MAX).is_err());
+     /// ```
+@@ -598,7 +592,9 @@ impl Timestamp {
+         self,
+         seconds: i64,
+     ) -> Result<Timestamp, RangeError> {
+-        self.checked_add(seconds, 0)
++        let second =
++            rtry!(b::UnixEpochSeconds::checked_add(self.as_second(), seconds));
++        Ok(Timestamp { second, ..self })
+     }
+ 
+     /// Subtracts the given number of seconds from this timestamp.

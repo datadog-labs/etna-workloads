@@ -1,0 +1,38 @@
+--- a/crates/jiff/src/civil/datetime.rs
++++ b/crates/jiff/src/civil/datetime.rs
+@@ -3599,24 +3599,27 @@ impl DateTimeRound {
+         let increment =
+             Increment::for_datetime(self.smallest, self.increment)?;
+         let time_nanos = dt.time().to_duration();
++        let sign = Sign::from(dt.date().year());
+         let time_rounded = increment.round(self.mode, time_nanos)?;
+         let (days, time_nanos) = time_rounded.as_civil_days_with_remainder();
++        // OK because `abs(days)` here can never be greater than 1. Namely,
++        // rounding time increments are limited to values that divide evenly
++        // into the corresponding maximal value. And a `day` increment is
++        // limited to `1`. So even starting with the maximal `dt.time()` value
++        // (the last nanosecond in a civil day), we can never round past 1 day.
++        let days = sign * days;
+         // OK because `time_nanos` is guaranteed to be less than a single full
+         // civil day.
+         let time = Time::from_duration(time_nanos).unwrap();
+ 
+-        // The day carry is always 0 or 1, regardless of the year. Rounding
+-        // time increments must divide evenly into the corresponding maximal
+-        // value, and a `day` increment is limited to `1`. So even starting
+-        // with the last nanosecond in a civil day, we cannot round past 1 day.
+-        //
+-        // OK because `days <= 1` (see above comment) and
++        // OK because `abs(days) <= 1` (see above comment) and
+         // `dt.date().day()` can never exceed `31`. So the result always fits
+         // into an `i64`.
+         let days_len = (i64::from(dt.date().day()) - 1) + days;
+         let start = dt.date().first_of_month();
+-        // Adding the day carry could overflow if we started at, e.g.,
+-        // `DateTime::MAX`.
++        // `abs(days)` is always <= 1, and so `days_len` should
++        // always be at most 1 greater (or less) than where we started. If we
++        // started at, e.g., `DateTime::MAX`, then this could overflow.
+         let date = start
+             .checked_add(Span::new().days(days_len))
+             .context(E::FailedAddDays)?;
