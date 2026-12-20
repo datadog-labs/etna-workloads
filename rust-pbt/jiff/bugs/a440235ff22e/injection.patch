@@ -1,0 +1,102 @@
+--- a/crates/jiff/src/tz/system/unix.rs
++++ b/crates/jiff/src/tz/system/unix.rs
+@@ -1,5 +1,3 @@
+-use std::path::{Path, PathBuf};
+-
+ use crate::tz::{TimeZone, TimeZoneDatabase};
+ 
+ static UNIX_LOCALTIME_PATH: &str = "/etc/localtime";
+@@ -46,64 +44,29 @@ pub(super) fn read(db: &TimeZoneDatabase, path: &str) -> Option<TimeZone> {
+ 
+ /// Attempt to determine the time zone name from the symlink path given.
+ ///
+-/// This follows up to 10 symlinks in a chain, checking each link target for a
+-/// known zoneinfo path before following it further.
+-///
+-/// If the path isn't a symlink or if none of the followed targets were
+-/// recognized as pointing into a known zoneinfo database, then this returns
+-/// `None` (and emits some log messages).
++/// If the path isn't a symlink or if its target wasn't recognized as
++/// pointing into a known zoneinfo database, then this returns `None` (and
++/// emits some log messages).
+ fn read_link_to_zoneinfo(
+     db: &TimeZoneDatabase,
+     path: &str,
+ ) -> Option<TimeZone> {
+-    const MAX_HOPS: usize = 10;
+-
+-    let mut current = PathBuf::from(path);
+-    for _ in 0..MAX_HOPS {
+-        let target = match std::fs::read_link(&current) {
+-            Ok(target) => target,
+-            Err(_err) => {
+-                trace!(
+-                    "failed to read {} as symbolic link: {_err}",
+-                    current.display(),
+-                );
+-                return None;
+-            }
+-        };
+-        if let Some(tz) = lookup_zoneinfo_target(db, &current, &target) {
+-            return Some(tz);
++    let target = match std::fs::read_link(path) {
++        Ok(target) => target,
++        Err(_err) => {
++            trace!("failed to read {path} as symbolic link: {_err}");
++            return None;
+         }
+-        current = if target.is_absolute() {
+-            target
+-        } else if let Some(parent) = current.parent() {
+-            parent.join(target)
+-        } else {
+-            target
+-        };
+-    }
+-    trace!(
+-        "exceeded maximum symlink depth ({MAX_HOPS}) while resolving \
+-         {path:?}, so could not determine time zone name from symlink",
+-    );
+-    None
+-}
+-
+-/// Attempt to extract an IANA time zone name from a single symlink target and
+-/// look it up in the given database.
+-fn lookup_zoneinfo_target(
+-    db: &TimeZoneDatabase,
+-    _path: &Path,
+-    target: &Path,
+-) -> Option<TimeZone> {
++    };
+     let Some(target) = target.to_str() else {
+-        trace!("symlink target {target:?} for {_path:?} is not valid UTF-8");
++        trace!("symlink target {target:?} for {path:?} is not valid UTF-8");
+         return None;
+     };
+     let needle = "zoneinfo/";
+     let Some(rpos) = target.rfind(needle) else {
+         trace!(
+             "could not find {needle:?} in symlink target {target:?} \
+-             for path {_path:?}, so could not determine time zone name \
++             for path {path:?}, so could not determine time zone name \
+              from symlink",
+         );
+         return None;
+@@ -111,14 +74,14 @@ fn lookup_zoneinfo_target(
+     let name = &target[rpos + needle.len()..];
+     trace!(
+         "extracted {name:?} from symlink target {target:?} \
+-         for path {_path:?} and assuming it is an IANA time zone name",
++         for path {path:?} and assuming it is an IANA time zone name",
+     );
+-    let tz = match db.get(name) {
++    let tz = match db.get(&name) {
+         Ok(tz) => tz,
+         Err(_err) => {
+             trace!(
+                 "using {name:?} symlink target {target:?} \
+-                 for path {_path:?} as time zone name, \
++                 for path {path:?} as time zone name, \
+                  but failed to find time zone with that name in \
+                  zoneinfo database {db:?}",
+             );

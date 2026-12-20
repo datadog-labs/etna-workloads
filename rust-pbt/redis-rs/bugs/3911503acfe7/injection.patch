@@ -1,0 +1,27 @@
+--- a/redis/src/cluster_handling/client.rs
++++ b/redis/src/cluster_handling/client.rs
+@@ -484,11 +484,12 @@ impl ClusterClientBuilder {
+         } else {
+             &None
+         };
+-        // `None` here is a valid mode (plain TCP), so track whether it came from the first node.
+-        let tls = cluster_params.tls.is_none().then(|| {
++        let tls = if cluster_params.tls.is_none() {
+             cluster_params.tls = first_node.addr.tls_mode();
+             cluster_params.tls
+-        });
++        } else {
++            None
++        };
+         let protocol = if cluster_params.protocol.is_none() {
+             cluster_params.protocol = Some(first_node.redis.protocol);
+             cluster_params.protocol
+@@ -536,7 +537,7 @@ impl ClusterClientBuilder {
+                 )));
+             }
+ 
+-            if tls.is_some_and(|tls| node.addr.tls_mode() != tls) {
++            if tls.is_some() && node.addr.tls_mode() != tls {
+                 return Err(RedisError::from((
+                     ErrorKind::InvalidClientConfig,
+                     "Cannot use different TLS modes among initial nodes.",

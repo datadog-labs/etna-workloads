@@ -1,0 +1,57 @@
+--- a/crates/jiff-core/src/bounds.rs
++++ b/crates/jiff-core/src/bounds.rs
+@@ -331,14 +331,14 @@ define_bounds! {
+         i64,
+         "Unix timestamp milliseconds",
+         UnixEpochSeconds::MIN * c::MILLIS_PER_SEC,
+-        (UnixEpochSeconds::MAX + 1) * c::MILLIS_PER_SEC - 1,
++        UnixEpochSeconds::MAX * c::MILLIS_PER_SEC,
+     ),
+     (
+         UnixEpochMicroseconds,
+         i64,
+         "Unix timestamp microseconds",
+         UnixEpochMilliseconds::MIN * c::MICROS_PER_MILLI,
+-        (UnixEpochMilliseconds::MAX + 1) * c::MICROS_PER_MILLI - 1,
++        UnixEpochMilliseconds::MAX * c::MICROS_PER_MILLI,
+     ),
+     /// The supported range of seconds for the difference between any two
+     /// values of `UnixEpochDays`.
+@@ -907,8 +907,10 @@ impl core::fmt::Display for SpecialBoundsError {
+                 f,
+                 "parameter 'Unix timestamp nanoseconds' \
+                  is not in the required range of {min}..={max}",
+-                min = crate::Timestamp::MIN.as_nanosecond(),
+-                max = crate::Timestamp::MAX.as_nanosecond(),
++                min = UnixEpochMicroseconds::MIN as i128
++                    * (c::NANOS_PER_MICRO as i128),
++                max = UnixEpochMicroseconds::MAX as i128
++                    * (c::NANOS_PER_MICRO as i128),
+             ),
+         }
+     }
+--- a/crates/jiff/src/util/b.rs
++++ b/crates/jiff/src/util/b.rs
+@@ -231,8 +231,20 @@ define_bounds! {
+     (SubsecNanosecond, i32),
+     (SignedSubsecNanosecond, i32),
+     (UnixEpochDays, i32),
+-    (UnixEpochMilliseconds, i64),
+-    (UnixEpochMicroseconds, i64),
++    (
++        UnixEpochMilliseconds,
++        i64,
++        "Unix timestamp milliseconds",
++        UnixEpochSeconds::MIN * c::MILLIS_PER_SEC,
++        UnixEpochSeconds::MAX * c::MILLIS_PER_SEC,
++    ),
++    (
++        UnixEpochMicroseconds,
++        i64,
++        "Unix timestamp microseconds",
++        UnixEpochMilliseconds::MIN * c::MICROS_PER_MILLI,
++        UnixEpochMilliseconds::MAX * c::MICROS_PER_MILLI,
++    ),
+     (UnixEpochSeconds, i64),
+     (WeekNum, i8, "week-number", 0, 53),
+     (WeekdayMondayZero, i8),

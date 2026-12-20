@@ -1,0 +1,33 @@
+--- a/crates/jiff/src/signed_duration.rs
++++ b/crates/jiff/src/signed_duration.rs
+@@ -1144,27 +1144,12 @@ impl SignedDuration {
+         self,
+         rhs: SignedDuration,
+     ) -> Option<SignedDuration> {
+-        let rhs = match rhs.checked_neg() {
+-            Some(rhs) => rhs,
+-            None => {
+-                // Negating i64::MIN seconds overflows, but subtracting it
+-                // might not. Compute `(self + 1s) + -(rhs + 1s)` instead.
+-                // If `self + 1s` overflows, the final difference must too.
+-                let Some(lhs) = self.checked_add(SignedDuration::from_secs(1))
+-                else {
+-                    return None;
+-                };
+-                return lhs.checked_add(SignedDuration::new_unchecked(
+-                    i64::MAX,
+-                    -rhs.nanos,
+-                ));
+-            }
+-        };
++        let Some(rhs) = rhs.checked_neg() else { return None };
+         self.checked_add(rhs)
+     }
+ 
+-    /// Subtract one signed duration from another. If overflow occurs, then
+-    /// arithmetic saturates.
++    /// Add two signed durations together. If overflow occurs, then arithmetic
++    /// saturates.
+     ///
+     /// # Example
+     ///
