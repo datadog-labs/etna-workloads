@@ -1,0 +1,38 @@
+--- a/src/numberparse/correct.rs
++++ b/src/numberparse/correct.rs
+@@ -164,13 +164,10 @@ impl Deserializer<'_> {
+                     idx += 1;
+                 }
+                 while is_integer(get!(buf, idx)) {
+-                    // Any exponent this large is far outside the f64 range: the number is
+-                    // 0 or infinite whatever further digits follow, so stop growing it
+-                    // (no overflow) but keep consuming digits. RFC 8259 puts no limit on
+-                    // the exponent; `0e99999999999` and `1e-99999999999` are zero.
+-                    if exp_number <= 0x0001_0000_0000 {
+-                        exp_number = 10 * exp_number + i64::from(get!(buf, idx) - b'0');
++                    if exp_number > 0x0001_0000_0000 {
++                        err!(idx, get!(buf, idx))
+                     }
++                    exp_number = 10 * exp_number + i64::from(get!(buf, idx) - b'0');
+                     idx += 1;
+                 }
+                 exponent += if neg_exp { -exp_number } else { exp_number };
+@@ -201,7 +198,7 @@ impl Deserializer<'_> {
+             f64_from_parts(
+                 !negative,
+                 num,
+-                exponent,
++                exponent as i32,
+                 unsafe { buf.get_kinda_unchecked(start_idx..idx) },
+                 start_idx,
+             )
+@@ -330,8 +327,7 @@ fn parse_large_integer(
+ fn f64_from_parts(
+     positive: bool,
+     significand: u64,
+-    // i64, as accumulated by the parser: narrowing it could wrap a huge exponent into range
+-    exponent: i64,
++    exponent: i32,
+     slice: &[u8],
+     offset: usize,
+ ) -> Result<StaticNode> {
