@@ -1,0 +1,25 @@
+--- a/src/core/databend/de.rs
++++ b/src/core/databend/de.rs
+@@ -131,21 +131,8 @@ impl<'de> Deserializer<'de> {
+         start: usize,
+         f: impl FnOnce(&mut Self) -> Result<T>,
+     ) -> Result<T> {
+-        // A scalar reads exactly its `JEntry` length of payload, so only a
+-        // container needs its end recorded.
+-        if jentry.type_code != CONTAINER_TAG {
+-            self.set_jentry_with_index(jentry, start);
+-            return f(self);
+-        }
+-        let end = match start.checked_add(jentry.length as usize) {
+-            Some(end) if end <= self.member_end => end,
+-            _ => return Err(Error::InvalidEOF),
+-        };
+-        let parent = std::mem::replace(&mut self.member_end, end);
+         self.set_jentry_with_index(jentry, start);
+-        let result = f(self);
+-        self.member_end = parent;
+-        result
++        f(self)
+     }
+ 
+     /// Takes the `JEntry` of the scalar to deserialize: the current member's,

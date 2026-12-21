@@ -1,0 +1,22 @@
+--- a/noq-proto/src/connection/mtud.rs
++++ b/noq-proto/src/connection/mtud.rs
+@@ -408,18 +408,11 @@ impl BlackHoleDetector {
+     }
+ 
+     fn on_non_probe_acked(&mut self, pn: u64, len: u16) {
+-        if len < self.acked_mtu {
++        if len <= self.acked_mtu {
+             // We've already seen a larger packet since the most recent suspicious loss burst;
+             // nothing to do.
+             return;
+         }
+-        if len == self.acked_mtu {
+-            // Another delivery of the largest size seen since the most recent suspicious loss
+-            // burst. It doesn't raise `acked_mtu`, but loss bursts that precede it cannot be
+-            // explained by an MTU reduction either, so remember it as the newest such delivery.
+-            self.largest_post_loss_packet = self.largest_post_loss_packet.max(pn);
+-            return;
+-        }
+         self.acked_mtu = len;
+         // This might go backwards, but that's okay as described in `on_probe_acked`.
+         self.largest_post_loss_packet = pn;

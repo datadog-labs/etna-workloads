@@ -1,0 +1,18 @@
+--- a/avro/src/schema/record/field.rs
++++ b/avro/src/schema/record/field.rs
+@@ -91,10 +91,11 @@ impl RecordField {
+ 
+         validate_record_field_name(&name)?;
+ 
+-        let ty = field
+-            .remove("type")
+-            .ok_or(Details::GetRecordFieldTypeField)?;
+-        let schema = parser.parse(ty, enclosing_record.namespace())?;
++        if !field.contains_key("type") {
++            return Err(Details::GetRecordFieldTypeField.into());
++        }
++        let schema = parser.parse_complex(field.clone(), enclosing_record.namespace())?;
++        field.remove("type");
+ 
+         if let Some(logical_type) = field.get("logicalType") {
+             warn!(

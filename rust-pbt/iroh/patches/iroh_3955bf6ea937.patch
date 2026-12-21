@@ -1,0 +1,70 @@
+--- a/iroh-relay/src/server.rs
++++ b/iroh-relay/src/server.rs
+@@ -54,7 +54,7 @@ use tokio_rustls_acme::{
+ };
+ use tracing::{Instrument, debug, error, info, info_span, instrument};
+ 
+-use self::http_server::{BytesBody, HyperError, HyperResult, handle_accept_error};
++use self::http_server::{BytesBody, HyperError, HyperResult};
+ use crate::{
+     defaults::{DEFAULT_KEY_CACHE_CAPACITY, DEFAULT_LISTEN_BACKLOG},
+     http::{AUTH_TOKEN_URL_QUERY_PARAM, ProtocolVersion, RELAY_PROBE_RELATIVE_PATH},
+@@ -1251,7 +1251,12 @@ async fn run_captive_portal_service(http_listener: TcpListener) {
+                             }
+                         });
+                     }
+-                    Err(err) => handle_accept_error(err).await,
++                    Err(err) => {
++                        error!(
++                            "[CaptivePortalService] failed to accept connection: {:#?}",
++                            err
++                        );
++                    }
+                 }
+             }
+         }
+--- a/iroh-relay/src/server/http_server.rs
++++ b/iroh-relay/src/server/http_server.rs
+@@ -576,10 +576,9 @@ impl ServerBuilder {
+                                         .await
+                                 }.instrument(info_span!("conn", peer = %peer_addr)));
+                             }
+-                            Err(err) => tokio::select! {
+-                                _ = cancel.cancelled() => break,
+-                                _ = handle_accept_error(err) => continue,
+-                            },
++                            Err(err) => {
++                                error!("failed to accept connection: {err}");
++                            }
+                         }
+                     }
+                 }
+@@ -599,28 +598,6 @@ impl ServerBuilder {
+     }
+ }
+ 
+-/// Waits after a failed `accept()` before the listener tries again.
+-///
+-/// Dropping the future cancels the back off.
+-pub(super) async fn handle_accept_error(err: std::io::Error) {
+-    use std::io::ErrorKind;
+-
+-    match err.kind() {
+-        // Ignore common transient connection errors
+-        ErrorKind::ConnectionRefused
+-        | ErrorKind::ConnectionAborted
+-        | ErrorKind::ConnectionReset
+-        | ErrorKind::TimedOut
+-        | ErrorKind::Interrupted => {}
+-        // Other errors can persist until resources are freed, so
+-        // retrying immediately would busy-loop
+-        _ => {
+-            error!("failed to accept connection: {err}");
+-            tokio::time::sleep(Duration::from_secs(1)).await;
+-        }
+-    }
+-}
+-
+ /// The hyper Service that serves the actual relay endpoints.
+ ///
+ /// This service can be used standalone or embedded into an existing HTTP server.

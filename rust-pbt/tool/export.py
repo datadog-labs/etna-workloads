@@ -39,7 +39,7 @@ INFO = {  # crate dir, upstream url, licence (SPDX), licence files at the tag
 
 DIRMAP = {"formats": "rustcrypto-formats", "elliptic-curves": "rustcrypto-elliptic-curves", "flate2-rs": "flate2",
           "rust-libp2p": "libp2p", "criterion.rs": "criterion", "lexpr-rs": "lexpr", "rust_radix_trie": "radix_trie",
-          "atoi-rs": "atoi", "liblzma-rs": "liblzma", "parity-common": "parity-common", "rust-multiaddr": "multiaddr", "utils": "rustcrypto-utils", "core": "core-crate"}
+          "atoi-rs": "atoi", "liblzma-rs": "liblzma", "parity-common": "parity-common", "rust-multiaddr": "multiaddr", "utils": "rustcrypto-utils", "core": "alloy-core"}
 _i2 = Path(__file__).parent / "info2.json"
 if _i2.exists():
     for _n, (_u, _l) in json.loads(_i2.read_text()).items():
@@ -99,7 +99,10 @@ def pbt_summary(t, bid, clean):
 
 def export_target(name, out):
     t = E.T(name)
+    if not (t.st / "candidates.jsonl").exists():
+        return None
     d, url, lic = INFO[name]
+    lic = re.sub(r"\b(or|and|with)\b", lambda m: m.group(1).upper(), lic)
     rows = []
     clean = collections.defaultdict(lambda: [0, 0])
     for s in (0, 1):

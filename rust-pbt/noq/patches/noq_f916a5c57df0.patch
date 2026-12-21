@@ -1,0 +1,128 @@
+--- a/noq-proto/src/connection/mod.rs
++++ b/noq-proto/src/connection/mod.rs
+@@ -1493,7 +1493,7 @@ impl Connection {
+         // - If coalescing, finish packet without padding to leave space in the datagram.
+         // - If not coalescing, complete the datagram:
+         //   - Finish packet with padding.
+-        //   - Finish the datagram, which sets the segment size if this is the first datagram.
++        //   - Set the transmit segment size if this is the first datagram.
+         // - Loop: next iteration will exit the loop if nothing more to send in this space. The
+         //   TransmitBuf will contain a started datagram with space if coalescing, or completely
+         //   filled datagram if not coalescing.
+@@ -1734,18 +1734,15 @@ impl Connection {
+                 // Send a close frame in every possible space for robustness, per
+                 // RFC9000 "Immediate Close during the Handshake". Don't bother trying
+                 // to send anything else.
+-                // TODO(flub): We need to keep track of per-space pending CONNECTION_CLOSE to
+-                //    be able to send these across multiple calls to poll_transmit. And also
+-                //    add space checks for CONNECTION_CLOSE in space_can_send so it would
+-                //    stop a GSO batch if the datagram is too small for another
+-                //    CONNECTION_CLOSE packet.
+-
+-                // If what is left of this datagram is too small for another packet, finish
+-                // it so the next space starts a fresh datagram rather than a packet being
+-                // coalesced past its end.
+-                if transmit.datagram_remaining_mut() < MIN_PACKET_SPACE {
+-                    transmit.finish_datagram();
+-                }
++                // TODO(flub): This breaks during the handshake if we can not coalesce
++                //    packets due to space reasons: the next space would either fail a
++                //    debug_assert checking for enough packet space or produce an invalid
++                //    packet. We need to keep track of per-space pending CONNECTION_CLOSE to
++                //    be able to send these across multiple calls to poll_transmit. Then
++                //    check for coalescing space here because initial packets need to be in
++                //    padded datagrams. And also add space checks for CONNECTION_CLOSE in
++                //    space_can_send so it would stop a GSO batch if the datagram is too
++                //    small for another CONNECTION_CLOSE packet.
+                 return PollPathSpaceStatus::WrotePacket {
+                     last_packet_number: last_pn,
+                     pad_datagram,
+@@ -1851,7 +1848,11 @@ impl Connection {
+                     builder.finish_and_track(now, self, path_id, pad_datagram);
+                 }
+ 
+-                transmit.finish_datagram();
++                // If this is the first datagram we set the segment size to the size of the
++                // first datagram.
++                if transmit.num_datagrams() == 1 {
++                    transmit.clip_segment_size();
++                }
+             }
+         }
+     }
+--- a/noq-proto/src/connection/transmit_buf.rs
++++ b/noq-proto/src/connection/transmit_buf.rs
+@@ -133,29 +133,24 @@ impl<'a> TransmitBuf<'a> {
+         self.num_datagrams += 1;
+     }
+ 
+-    /// Finishes the current datagram, so the next packet starts a new datagram.
++    /// Clips the segment size to the current size
+     ///
+-    /// The first datagram of a GSO batch sets the segment size, so if this is the first
+-    /// datagram the segment size is clipped to it. Only the last datagram of a batch may
+-    /// be shorter than the segment size, so if a later datagram is shorter the batch ends
+-    /// with it. Finishing a datagram that fills the segment size changes nothing else.
+-    pub(super) fn finish_datagram(&mut self) {
+-        debug_assert!(self.num_datagrams > 0);
+-        let datagram_len = self.buf.len() - self.datagram_start;
+-        if self.num_datagrams == 1 {
+-            // Clip the segment size to the first datagram, the space available in the
+-            // following datagrams is estimated from it.
+-            if datagram_len < self.segment_size {
+-                trace!(
+-                    segment_size = datagram_len,
+-                    prev_segment_size = self.segment_size,
+-                    "clipped datagram size"
+-                );
+-            }
+-            self.segment_size = datagram_len;
+-        } else if datagram_len < self.segment_size {
+-            self.max_datagrams = NonZeroUsize::new(self.num_datagrams).unwrap_or(NonZeroUsize::MIN);
++    /// Only valid for the first datagram, when the datagram might be smaller than the
++    /// segment size. Needed before estimating the available space in the next datagram
++    /// based on [`TransmitBuf::segment_size`].
++    ///
++    /// Use [`TransmitBuf::start_new_datagram_with_size`] if you need to reduce the size of
++    /// the last datagram in a batch.
++    pub(super) fn clip_segment_size(&mut self) {
++        debug_assert_eq!(self.num_datagrams, 1);
++        if self.buf.len() < self.segment_size {
++            trace!(
++                segment_size = self.buf.len(),
++                prev_segment_size = self.segment_size,
++                "clipped datagram size"
++            );
+         }
++        self.segment_size = self.buf.len();
+         self.buf_capacity = self.buf.len();
+     }
+ 
+@@ -240,27 +235,3 @@ impl BufLen for TransmitBuf<'_> {
+         self.len()
+     }
+ }
+-
+-#[cfg(test)]
+-mod tests {
+-    use super::*;
+-
+-    const MAX_DATAGRAMS: NonZeroUsize = NonZeroUsize::new(10).unwrap();
+-
+-    #[test]
+-    fn finish_full_datagram_keeps_batch_going() {
+-        let mut buf = Vec::new();
+-        let mut transmit = TransmitBuf::new(&mut buf, MAX_DATAGRAMS, 1500);
+-        transmit.start_new_datagram();
+-        transmit.put_bytes(0, 1500);
+-        transmit.finish_datagram();
+-        transmit.start_new_datagram();
+-        transmit.put_bytes(0, 1500);
+-
+-        transmit.finish_datagram();
+-
+-        assert_eq!(transmit.segment_size(), 1500);
+-        assert_eq!(transmit.datagram_remaining_mut(), 0);
+-        assert_eq!(transmit.max_datagrams(), MAX_DATAGRAMS);
+-    }
+-}

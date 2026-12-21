@@ -1,0 +1,26 @@
+--- a/iroh/src/endpoint/connection.rs
++++ b/iroh/src/endpoint/connection.rs
+@@ -624,7 +624,7 @@ impl Accepting {
+     ///
+     /// [`RecvStream::is_0rtt`]: crate::endpoint::RecvStream::is_0rtt
+     pub fn into_0rtt(self) -> IncomingZeroRttConnection {
+-        let (noq_conn, _zrtt_accepted) = self
++        let (noq_conn, zrtt_accepted) = self
+             .inner
+             .into_0rtt()
+             .expect("incoming connections can always be converted to 0-RTT");
+@@ -632,13 +632,7 @@ impl Accepting {
+         let accepted: BoxFuture<_> = Box::pin({
+             let noq_conn = noq_conn.clone();
+             async move {
+-                // On a server, `_zrtt_accepted` resolves `false` both on success and when the
+-                // connection is lost before the client's Finished, so it can't tell the two apart.
+-                // `authenticated()` can: it only succeeds once the client's Finished has arrived.
+-                noq_conn
+-                    .authenticated()
+-                    .await
+-                    .map_err(|source| e!(ConnectingError::ConnectionError { source }))?;
++                let _ = zrtt_accepted.await;
+                 let conn = conn_from_noq_conn(noq_conn, &self.ep)?.await?;
+                 Ok(conn)
+             }

@@ -1,0 +1,31 @@
+--- a/src/json_get.rs
++++ b/src/json_get.rs
+@@ -143,14 +143,7 @@ fn build_union<'a, 'j: 'a>(
+         Peek::Object => Ok(JsonUnionValue::Object(jiter_skip_str(json, jiter, peek)?)),
+         _ => match jiter.known_number(peek)? {
+             NumberAny::Int(NumberInt::Int(value)) => Ok(JsonUnionValue::Int(value)),
+-            // jiter returns `BigInt` for any integer its fast path couldn't decode, which includes
+-            // values that do fit in `i64`, hence the conversion attempt. Values genuinely outside
+-            // `i64` range have no representation in the union, so they're returned as null rather
+-            // than silently losing precision as a `Float`.
+-            NumberAny::Int(NumberInt::BigInt(value)) => match i64::try_from(value) {
+-                Ok(value) => Ok(JsonUnionValue::Int(value)),
+-                Err(_) => get_err!(),
+-            },
++            NumberAny::Int(NumberInt::BigInt(_)) => todo!("BigInt not supported yet"),
+             NumberAny::Float(value) => Ok(JsonUnionValue::Float(value)),
+         },
+     }
+--- a/src/json_get_int.rs
++++ b/src/json_get_int.rs
+@@ -107,9 +107,7 @@ fn jiter_json_get_int(json_data: Option<&str>, path: &[JsonPath]) -> Result<i64,
+             }
+             _ => match jiter.known_number(peek)? {
+                 NumberAny::Int(NumberInt::Int(i)) => Ok(i),
+-                // jiter returns `BigInt` for any integer its fast path couldn't decode, which
+-                // includes values that do fit in `i64`, hence the conversion attempt
+-                NumberAny::Int(NumberInt::BigInt(b)) => i64::try_from(b).map_err(|_| GetError),
++                NumberAny::Int(NumberInt::BigInt(_)) => get_err!(),
+                 NumberAny::Float(f) => float_to_int(f),
+             },
+         }

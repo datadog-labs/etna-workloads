@@ -1,0 +1,26 @@
+--- a/src/de/mod.rs
++++ b/src/de/mod.rs
+@@ -799,8 +799,10 @@ pub trait Decoder: Sealed + crate::error_path::BincodeErrorPathCovered<0> {
+     #[inline(always)]
+     fn decode_variant_index(&mut self) -> Result<u32, DecodeError> {
+         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
+-            // Enum discriminants are `u32` (see docs/spec.md).
+-            | Format::Bincode | Format::BincodeDeterministic => self.decode_u32(),
++            | Format::Bincode | Format::BincodeDeterministic => {
++                self.claim_bytes_read(1)?;
++                self.decode_u8().map(u32::from)
++            },
+             | Format::Cbor | Format::CborDeterministic => {
+                 self.claim_bytes_read(5)?;
+                 cbor::decode_u32::<_, Self::C>(self.reader())
+--- a/src/enc/mod.rs
++++ b/src/enc/mod.rs
+@@ -720,7 +720,7 @@ pub trait Encoder: Sealed + crate::error_path::BincodeErrorPathCovered<1> {
+     ) -> Result<(), EncodeError> {
+         use crate::config::Format;
+         match <Self::C as crate::config::InternalFormatConfig>::FORMAT {
+-            | Format::Bincode | Format::BincodeDeterministic => self.encode_u32(idx),
++            | Format::Bincode | Format::BincodeDeterministic => self.encode_u8(idx as u8),
+             | Format::Cbor | Format::CborDeterministic => {
+                 cbor::encode_u32::<_, Self::C>(self.writer(), idx)
+             },
