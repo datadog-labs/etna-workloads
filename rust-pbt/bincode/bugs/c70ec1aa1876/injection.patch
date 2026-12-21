@@ -1,0 +1,56 @@
+--- a/src/features/serde/de_borrowed.rs
++++ b/src/features/serde/de_borrowed.rs
+@@ -400,13 +400,17 @@ impl<'de, DE: BorrowDecoder<'de>> Deserializer<'de> for SerdeDecoder<'_, 'de, DE
+             {
+                 if self.len > 0 {
+                     self.len -= 1;
+-                    let value = DeserializeSeed::deserialize(
++                    let value = match DeserializeSeed::deserialize(
+                         seed,
+                         SerdeDecoder {
+                             de: self.deserializer.de,
+                             pd: PhantomData,
+                         },
+-                    )?;
++                    ) {
++                        | Ok(v) => v,
++                        | Err(DecodeError::UnexpectedEnd { .. }) => return Ok(None),
++                        | Err(e) => return Err(e),
++                    };
+                     Ok(Some(value))
+                 } else {
+                     Ok(None)
+--- a/src/features/serde/de_owned.rs
++++ b/src/features/serde/de_owned.rs
+@@ -466,12 +466,16 @@ impl<'de, DE: Decoder> Deserializer<'de> for SerdeDecoder<'_, DE> {
+             {
+                 if self.len > 0 {
+                     self.len -= 1;
+-                    let value = DeserializeSeed::deserialize(
++                    let value = match DeserializeSeed::deserialize(
+                         seed,
+                         SerdeDecoder {
+                             de: self.deserializer.de,
+                         },
+-                    )?;
++                    ) {
++                        | Ok(v) => v,
++                        | Err(DecodeError::UnexpectedEnd { .. }) => return Ok(None),
++                        | Err(e) => return Err(e),
++                    };
+                     Ok(Some(value))
+                 } else {
+                     Ok(None)
+--- a/src/features/serde/mod.rs
++++ b/src/features/serde/mod.rs
+@@ -52,10 +52,6 @@
+ //!
+ //! **Using any of the above attributes can and will cause issues with bincode and will result in lost data**. Consider using bincode's own derive macro instead.
+ //!
+-//! Missing trailing struct fields return `UnexpectedEnd`, even with `#[serde(default)]`.
+-//! Bincode does not encode field names or struct field counts, so it cannot distinguish missing
+-//! fields from truncated input. Use explicit schema versioning to decode older struct layouts.
+-//!
+ //! ### `deserialize_any` and Self-Describing Formats
+ //!
+ //! Bincode is not a self-describing format (it does not store type metadata with the data map like JSON does). Because of this, it **does not support `deserialize_any`**.

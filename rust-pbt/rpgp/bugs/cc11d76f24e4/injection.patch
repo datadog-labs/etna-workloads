@@ -1,0 +1,61 @@
+--- a/src/composed/message/types.rs
++++ b/src/composed/message/types.rs
+@@ -13,7 +13,7 @@ use crate::{
+     errors::{Error, Result, bail, ensure, ensure_eq, format_err},
+     packet::{
+         InnerSignature, LiteralDataHeader, Packet, PacketHeader, PacketTrait, ProtectedDataConfig,
+-        PublicKeyEncryptedSessionKey, Signature, SignatureType, SymKeyEncryptedSessionKey,
++        PublicKeyEncryptedSessionKey, Signature, SymKeyEncryptedSessionKey,
+     },
+     parsing_reader::BufReadParsing,
+     ser::Serialize,
+@@ -861,15 +861,6 @@ impl<'a> Message<'a> {
+                     calculated_hash.get(0..2).unwrap_or_default(),
+                     "signature: invalid signed hash value"
+                 );
+-
+-                ensure!(
+-                    [SignatureType::Binary, SignatureType::Text].contains(&config.typ),
+-                    format!("signature: unacceptable type {:?}", config.typ)
+-                );
+-
+-                Signature::check_signature_key_version_alignment(key, config)?;
+-                Signature::check_signature_hash_strength(config)?;
+-
+                 key.verify(config.hash_alg, calculated_hash, signature_bytes)?;
+                 Ok(signature)
+             }
+--- a/src/packet/signature/types.rs
++++ b/src/packet/signature/types.rs
+@@ -414,8 +414,8 @@ impl Signature {
+     /// Version 6 signatures and version 6 keys are strongly linked:
+     /// - only a v6 key may produce a v6 signature
+     /// - a v6 key may only produce v6 signatures
+-    pub(crate) fn check_signature_key_version_alignment<K: KeyDetails + ?Sized>(
+-        key: &K,
++    fn check_signature_key_version_alignment(
++        key: &impl KeyDetails,
+         config: &SignatureConfig,
+     ) -> Result<()> {
+         // Every signature made by a version 6 key MUST be a version 6 signature.
+@@ -462,7 +462,7 @@ impl Signature {
+         Ok(())
+     }
+ 
+-    /// Verify this data signature.
++    /// Verify this signature.
+     pub fn verify<R>(&self, key: &impl VerifyingKey, data: R) -> Result<()>
+     where
+         R: Read,
+@@ -476,11 +476,6 @@ impl Signature {
+             unsupported_err!("signature version {:?}", self.version());
+         };
+ 
+-        ensure!(
+-            [SignatureType::Binary, SignatureType::Text].contains(&config.typ),
+-            format!("verify: unacceptable signature type {:?}", config.typ)
+-        );
+-
+         Self::check_signature_key_version_alignment(&key, config)?;
+         Self::check_signature_hash_strength(config)?;
+ 

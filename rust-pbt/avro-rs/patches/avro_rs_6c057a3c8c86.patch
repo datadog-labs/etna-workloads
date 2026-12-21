@@ -1,0 +1,18 @@
+--- a/avro/src/encode.rs
++++ b/avro/src/encode.rs
+@@ -107,12 +107,9 @@ pub(crate) fn encode_internal<W: Write, S: Borrow<Schema>>(
+         | Value::LocalTimestampMicros(i)
+         | Value::LocalTimestampNanos(i)
+         | Value::TimeMicros(i) => encode_long(*i, writer),
+-        Value::Float(x) => match schema {
+-            // Automatically resolve float to double to match `.validate()` implementation
+-            Schema::Double => writer.write(&f64::from(*x).to_le_bytes()),
+-            _ => writer.write(&x.to_le_bytes()),
+-        }
+-        .map_err(|e| Details::WriteBytes(e).into()),
++        Value::Float(x) => writer
++            .write(&x.to_le_bytes())
++            .map_err(|e| Details::WriteBytes(e).into()),
+         Value::Double(x) => writer
+             .write(&x.to_le_bytes())
+             .map_err(|e| Details::WriteBytes(e).into()),
