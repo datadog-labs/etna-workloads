@@ -1,0 +1,14 @@
+--- a/src/common.rs
++++ b/src/common.rs
+@@ -228,8 +228,9 @@ pub fn invoke<R: InvokeResult>(
+             })
+             .map(ColumnarValue::Array)
+         }
+-        (ColumnarValue::Scalar(s), JsonPathArgs::Array(path_array)) => {
+-            invoke_scalar_array::<R>(s, path_array, jiter_find)
++        // a scalar JSON value with an array path is treated as a single (null) scalar path step
++        (ColumnarValue::Scalar(s), JsonPathArgs::Array(_)) => {
++            invoke_scalar_scalars::<R>(s, &[JsonPath::None], jiter_find)
+         }
+         (ColumnarValue::Scalar(s), JsonPathArgs::Scalars(path)) => invoke_scalar_scalars::<R>(s, &path, jiter_find),
+     }

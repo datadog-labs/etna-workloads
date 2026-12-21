@@ -1,0 +1,45 @@
+--- a/src/json_get_int.rs
++++ b/src/json_get_int.rs
+@@ -4,7 +4,7 @@ use datafusion_common::arrow::array::{ArrayRef, Int64Array, Int64Builder};
+ use datafusion_common::arrow::datatypes::DataType;
+ use datafusion_common::{Result as DataFusionResult, ScalarValue};
+ use datafusion_expr::{ColumnarValue, ScalarFunctionArgs, ScalarUDFImpl, Signature, Volatility};
+-use jiter::{NumberAny, NumberInt, Peek};
++use jiter::{NumberInt, Peek};
+ 
+ use crate::common::{get_err, invoke, jiter_json_find, return_type_check, GetError, InvokeResult, JsonPath};
+ use crate::common_macros::make_udf_function;
+@@ -105,12 +105,11 @@ fn jiter_json_get_int(json_data: Option<&str>, path: &[JsonPath]) -> Result<i64,
+             Peek::Null | Peek::True | Peek::False | Peek::Infinity | Peek::NaN | Peek::Array | Peek::Object => {
+                 get_err!()
+             }
+-            _ => match jiter.known_number(peek)? {
+-                NumberAny::Int(NumberInt::Int(i)) => Ok(i),
++            _ => match jiter.known_int(peek)? {
++                NumberInt::Int(i) => Ok(i),
+                 // jiter returns `BigInt` for any integer its fast path couldn't decode, which
+                 // includes values that do fit in `i64`, hence the conversion attempt
+-                NumberAny::Int(NumberInt::BigInt(b)) => i64::try_from(b).map_err(|_| GetError),
+-                NumberAny::Float(f) => float_to_int(f),
++                NumberInt::BigInt(b) => i64::try_from(b).map_err(|_| GetError),
+             },
+         }
+     } else {
+@@ -120,6 +119,7 @@ fn jiter_json_get_int(json_data: Option<&str>, path: &[JsonPath]) -> Result<i64,
+ 
+ /// A float with an integral value, such as `1.0` or `2e3`, as that integer. A fractional value is
+ /// not rounded, and a value outside the `i64` range is not saturated: both are an error.
++#[cfg(test)]
+ fn float_to_int(f: f64) -> Result<i64, GetError> {
+     // -2^63 and 2^63 are exact as f64, so the range check is exact; a NaN or infinite value has a
+     // NaN fractional part and fails the first check
+@@ -136,7 +136,8 @@ mod tests {
+     use super::*;
+ 
+     #[test]
+-    fn float_to_int_edges() {
++    #[cfg(test)]
++fn float_to_int_edges() {
+         assert_eq!(float_to_int(1.0).ok(), Some(1));
+         assert_eq!(float_to_int(-0.0).ok(), Some(0));
+         assert_eq!(float_to_int(2e3).ok(), Some(2000));
