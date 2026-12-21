@@ -1,0 +1,26 @@
+--- a/noq-proto/src/connection/mod.rs
++++ b/noq-proto/src/connection/mod.rs
+@@ -3454,9 +3454,8 @@ impl Connection {
+             );
+         }
+         // Before removing the path, we fetch the final path stats via `Self::path_stats`.
+-        // This ensures snapshot values (like rtt) are properly updated.
+-        let path_stats = self.path_stats(path_id).unwrap_or_default();
+-        self.path_stats.discard(&path_id);
++        // This updates some values for the last time.
++        let path_stats = self.path_stats.discard(&path_id);
+         self.partial_stats += path_stats;
+         self.paths.remove(&path_id);
+         self.spaces[SpaceId::Data].number_spaces.remove(&path_id);
+--- a/noq-proto/src/connection/stats.rs
++++ b/noq-proto/src/connection/stats.rs
+@@ -432,7 +432,7 @@ impl PathStatsMap {
+     /// Removes the stats for a given path.
+     ///
+     /// Only do this once you are discarding the path.
+-    pub(super) fn discard(&mut self, path_id: &PathId) {
+-        self.0.remove(path_id);
++    pub(super) fn discard(&mut self, path_id: &PathId) -> PathStats {
++        self.0.remove(path_id).unwrap_or_default()
+     }
+ }

@@ -1,0 +1,68 @@
+--- a/iroh-base/src/endpoint_addr.rs
++++ b/iroh-base/src/endpoint_addr.rs
+@@ -10,7 +10,7 @@ use std::{collections::BTreeSet, fmt, net::SocketAddr};
+ 
+ use data_encoding::HEXLOWER;
+ use n0_error::stack_error;
+-use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
++use serde::{Deserialize, Serialize};
+ 
+ use crate::{EndpointId, PublicKey, RelayUrl};
+ 
+@@ -232,55 +232,12 @@ pub enum CustomAddrParseError {
+     InvalidData,
+ }
+ 
+-/// Inline or heap storage, chosen by length. Serializes as plain bytes: the cutoff is an
+-/// implementation detail, and `copy_from_slice` must stay the only constructor.
+-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
++#[derive(Clone, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord, Hash)]
+ enum CustomAddrBytes {
+     Inline { size: u8, data: [u8; 30] },
+     Heap(Box<[u8]>),
+ }
+ 
+-impl Serialize for CustomAddrBytes {
+-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+-        serializer.serialize_bytes(self.as_bytes())
+-    }
+-}
+-
+-impl<'de> Deserialize<'de> for CustomAddrBytes {
+-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+-        struct BytesVisitor;
+-
+-        impl<'de> de::Visitor<'de> for BytesVisitor {
+-            type Value = CustomAddrBytes;
+-
+-            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+-                f.write_str("custom transport address bytes")
+-            }
+-
+-            fn visit_bytes<E: de::Error>(self, v: &[u8]) -> Result<Self::Value, E> {
+-                Ok(CustomAddrBytes::copy_from_slice(v))
+-            }
+-
+-            fn visit_byte_buf<E: de::Error>(self, v: Vec<u8>) -> Result<Self::Value, E> {
+-                Ok(CustomAddrBytes::copy_from_slice(&v))
+-            }
+-
+-            /// Needed for json, which has no byte type and encodes bytes as a number
+-            /// array, so `deserialize_bytes` comes back as a sequence.
+-            fn visit_seq<A: de::SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+-                // Does not reserve from the attacker-controlled `size_hint`.
+-                let mut data = Vec::new();
+-                while let Some(byte) = seq.next_element::<u8>()? {
+-                    data.push(byte);
+-                }
+-                Ok(CustomAddrBytes::copy_from_slice(&data))
+-            }
+-        }
+-
+-        deserializer.deserialize_bytes(BytesVisitor)
+-    }
+-}
+-
+ impl fmt::Debug for CustomAddrBytes {
+     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+         if !f.alternate() {

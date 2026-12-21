@@ -1,0 +1,71 @@
+--- a/iroh-relay/src/server/clients.rs
++++ b/iroh-relay/src/server/clients.rs
+@@ -114,8 +114,6 @@ impl Clients {
+             %connection_id, "unregistering client"
+         );
+ 
+-        let mut notify_peers = None;
+-
+         self.0.clients.remove_if_mut(&endpoint_id, |_id, state| {
+             if state.active.connection_id() == connection_id {
+                 // The unregistering client is the currently active client
+@@ -128,8 +126,26 @@ impl Clients {
+                     // Don't remove the entry from client map.
+                     false
+                 } else {
+-                    // No inactive clients: collect sent_to set for peer-gone notifications.
+-                    notify_peers = self.0.sent_to.remove(&endpoint_id).map(|(_, peers)| peers);
++                    // No inactive clients: Inform other peers that this peer is now gone.
++                    if let Some((_, sent_to)) = self.0.sent_to.remove(&endpoint_id) {
++                        for key in sent_to {
++                            match state.active.try_send_peer_gone(key) {
++                                Ok(_) => {}
++                                Err(TrySendError::Full(_)) => {
++                                    debug!(
++                                        dst = %key.fmt_short(),
++                                        "client too busy to receive packet, dropping packet"
++                                    );
++                                }
++                                Err(TrySendError::Closed(_)) => {
++                                    debug!(
++                                        dst = %key.fmt_short(),
++                                        "can no longer write to client, dropping packet"
++                                    );
++                                }
++                            }
++                        }
++                    }
+                     // Remove entry from the client map.
+                     true
+                 }
+@@ -143,30 +159,6 @@ impl Clients {
+                 false
+             }
+         });
+-
+-        // Inform peers that this endpoint is gone.
+-        // Done outside the remove_if_mut closure to avoid DashMap deadlocks.
+-        if let Some(peers) = notify_peers {
+-            for peer_id in peers {
+-                if let Some(peer) = self.0.clients.get(&peer_id) {
+-                    match peer.active.try_send_peer_gone(endpoint_id) {
+-                        Ok(_) => {}
+-                        Err(TrySendError::Full(_)) => {
+-                            debug!(
+-                                dst = %peer_id.fmt_short(),
+-                                "client too busy to receive peer gone notification, dropping"
+-                            );
+-                        }
+-                        Err(TrySendError::Closed(_)) => {
+-                            debug!(
+-                                dst = %peer_id.fmt_short(),
+-                                "can no longer write to client, dropping peer gone notification"
+-                            );
+-                        }
+-                    }
+-                }
+-            }
+-        }
+     }
+ 
+     /// Disconnects connections registered for `endpoint_id`.

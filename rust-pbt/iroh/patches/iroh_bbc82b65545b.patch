@@ -1,0 +1,67 @@
+--- a/iroh-dns-server/src/dns.rs
++++ b/iroh-dns-server/src/dns.rs
+@@ -46,7 +46,7 @@ const DEFAULT_A_TTL: u32 = 60 * 60; // 1h
+ pub struct DnsConfig {
+     /// Port to bind the DNS listener to, for both UDP and TCP.
+     pub port: u16,
+-    /// Address to bind the DNS listener to (defaults to `::`, i.e. IPv6 wildcard which also covers IPv4).
++    /// Address to bind the DNS listener to (defaults to `0.0.0.0`).
+     pub bind_addr: Option<IpAddr>,
+     /// SOA record data served for authoritative zones, in zone-file format.
+     pub default_soa: String,
+@@ -100,7 +100,7 @@ impl DnsServer {
+         let mut server = hickory_server::Server::new(dns_handler);
+ 
+         let bind_addr = SocketAddr::new(
+-            config.bind_addr.unwrap_or(Ipv6Addr::UNSPECIFIED.into()),
++            config.bind_addr.unwrap_or(Ipv4Addr::UNSPECIFIED.into()),
+             config.port,
+         );
+ 
+--- a/iroh-dns-server/src/http.rs
++++ b/iroh-dns-server/src/http.rs
+@@ -1,7 +1,7 @@
+ //! HTTP server part of iroh-dns-server
+ 
+ use std::{
+-    net::{IpAddr, Ipv6Addr, SocketAddr},
++    net::{IpAddr, Ipv4Addr, SocketAddr},
+     path::PathBuf,
+     time::{Duration, Instant},
+ };
+@@ -100,7 +100,7 @@ fn set_header_read_timeout(builder: &mut auto::Builder<TokioExecutor>) {
+ pub struct HttpConfig {
+     /// Port to bind the HTTP listener to.
+     pub port: u16,
+-    /// Address to bind the HTTP listener to (defaults to `::`, i.e. IPv6 wildcard which also covers IPv4).
++    /// Address to bind the HTTP listener to (defaults to `0.0.0.0`).
+     pub bind_addr: Option<IpAddr>,
+     /// Listen queue length (defaults to 1024, capped by `net.core.somaxconn` on Linux).
+     pub listen_backlog: Option<u32>,
+@@ -114,7 +114,7 @@ pub struct HttpConfig {
+ pub struct HttpsConfig {
+     /// Port to bind the HTTPS listener to.
+     pub port: u16,
+-    /// Address to bind the HTTPS listener to (defaults to `::`, i.e. IPv6 wildcard which also covers IPv4).
++    /// Address to bind the HTTPS listener to (defaults to `0.0.0.0`).
+     pub bind_addr: Option<IpAddr>,
+     /// Listen queue length (defaults to 1024, capped by `net.core.somaxconn` on Linux).
+     pub listen_backlog: Option<u32>,
+@@ -162,7 +162,7 @@ impl HttpServer {
+         // launch http
+         let http_addr = if let Some(config) = http_config {
+             let bind_addr = SocketAddr::new(
+-                config.bind_addr.unwrap_or(Ipv6Addr::UNSPECIFIED.into()),
++                config.bind_addr.unwrap_or(Ipv4Addr::UNSPECIFIED.into()),
+                 config.port,
+             );
+             let app = app.clone();
+@@ -183,7 +183,7 @@ impl HttpServer {
+         // launch https
+         let https_addr = if let Some(config) = https_config {
+             let bind_addr = SocketAddr::new(
+-                config.bind_addr.unwrap_or(Ipv6Addr::UNSPECIFIED.into()),
++                config.bind_addr.unwrap_or(Ipv4Addr::UNSPECIFIED.into()),
+                 config.port,
+             );
+             let acceptor = {

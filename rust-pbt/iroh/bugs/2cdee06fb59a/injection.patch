@@ -1,0 +1,58 @@
+--- a/iroh/src/socket/transports/relay/actor.rs
++++ b/iroh/src/socket/transports/relay/actor.rs
+@@ -96,11 +96,6 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+ /// This value is set to 3 times the QUIC initial Probe Timeout (PTO).
+ const UNDELIVERABLE_DATAGRAM_TIMEOUT: Duration = Duration::from_secs(3);
+ 
+-/// Timeout for closing the relay connection gracefully.
+-///
+-/// Must stay below the time the [`RelayActor`] waits for its [`ActiveRelayActor`]s to shut down.
+-const CLOSE_TIMEOUT: Duration = Duration::from_secs(1);
+-
+ /// An actor which handles the connection to a single relay server.
+ ///
+ /// It is responsible for maintaining the connection to the relay server and handling all
+@@ -731,39 +726,15 @@ impl ActiveRelayActor {
+             }
+         };
+ 
+-        if res.is_ok() {
+-            self.run_closing(client_sink.close()).await;
++        if res.is_ok()
++            && let Err(err) = client_sink.close().await
++        {
++            debug!("Failed to close client sink gracefully: {err:#}");
+         }
+ 
+         res.map_err(|err| state.map_err(err))
+     }
+ 
+-    /// Closes the relay connection, answering priority messages until it closes or
+-    /// [`CLOSE_TIMEOUT`] passes.
+-    async fn run_closing(&mut self, close: impl Future<Output = Result<(), RunError>>) {
+-        let mut close = pin!(time::timeout(CLOSE_TIMEOUT, close));
+-        loop {
+-            tokio::select! {
+-                biased;
+-                res = &mut close => {
+-                    match res {
+-                        Ok(Ok(())) => {}
+-                        Ok(Err(err)) => debug!("Failed to close client sink gracefully: {err:#}"),
+-                        Err(_) => debug!("Relay server did not close within {CLOSE_TIMEOUT:?}."),
+-                    }
+-                    return;
+-                }
+-                Some(msg) = self.prio_inbox.recv() => {
+-                    match msg {
+-                        ActiveRelayPrioMessage::HasEndpointRoute(_peer, sender) => {
+-                            sender.send(false).ok();
+-                        }
+-                    }
+-                }
+-            }
+-        }
+-    }
+-
+     fn handle_relay_msg(&mut self, msg: RelayToClientMsg, state: &mut ConnectedRelayState) {
+         match msg {
+             RelayToClientMsg::Datagrams {

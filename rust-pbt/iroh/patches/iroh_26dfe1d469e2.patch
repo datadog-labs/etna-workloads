@@ -1,0 +1,72 @@
+--- a/iroh/src/socket/transports/relay.rs
++++ b/iroh/src/socket/transports/relay.rs
+@@ -102,12 +102,10 @@ impl RelayTransport {
+             "non matching bufs & recv_infos"
+         );
+         let mut num_msgs = 0;
+-        // Bound the work even if every received batch is dropped. Only advance the
+-        // output slot when we actually fill it.
+-        for _ in 0..bufs.len() {
+-            let buf_out = &mut bufs[num_msgs];
+-            let meta_out = &mut metas[num_msgs];
+-            let recv_info = &mut recv_infos[num_msgs];
++        for i in 0..bufs.len() {
++            let buf_out = &mut bufs[i];
++            let meta_out = &mut metas[i];
++            let recv_info = &mut recv_infos[i];
+             let dm = match self.poll_recv_queue(cx) {
+                 Poll::Ready(Some(recv)) => recv,
+                 Poll::Ready(None) => {
+@@ -118,9 +116,6 @@ impl RelayTransport {
+                     )));
+                 }
+                 Poll::Pending => {
+-                    if num_msgs == 0 {
+-                        return Poll::Pending;
+-                    }
+                     break;
+                 }
+             };
+@@ -166,13 +161,14 @@ impl RelayTransport {
+ 
+             if buf_out.len() < dm.datagrams.contents.len() {
+                 // Our receive buffer isn't big enough to process this datagram.
+-                // Copying it would cause a panic.
++                // Continuing would cause a panic.
+                 warn!(
+                     noq_buf_len = buf_out.len(),
+                     datagram_len = dm.datagrams.contents.len(),
+                     segment_size = ?dm.datagrams.segment_size,
+                     "dropping received datagram: noq buffer too small"
+                 );
++                break;
+                 // In theory we could put some logic in here to fragment the datagram in case
+                 // we still have enough room in our `buf_out` left to fit a couple of
+                 // `dm.datagrams.segment_size`es, but we *should* have cut those datagrams
+@@ -181,7 +177,6 @@ impl RelayTransport {
+                 // So the only case in which this happens is we receive a datagram via the relay
+                 // that's essentially bigger than our configured `max_udp_payload_size`.
+                 // In that case we drop it and let MTU discovery take over.
+-                continue;
+             }
+ 
+             buf_out[..dm.datagrams.contents.len()].copy_from_slice(&dm.datagrams.contents);
+@@ -197,17 +192,11 @@ impl RelayTransport {
+             num_msgs += 1;
+         }
+ 
+-        // If we have any msgs to report, they are in the first `num_msgs` slots.
++        // If we have any msgs to report, they are in the first `num_msgs_total` slots
+         if num_msgs > 0 {
+             assert!(num_msgs <= metas.len());
+             Poll::Ready(Ok(num_msgs))
+         } else {
+-            if !bufs.is_empty() {
+-                // Every receive attempt dropped data, so we haven't polled the queue
+-                // to Pending. More data may still be queued, and no queue wake is
+-                // guaranteed. Wake to ensure another poll.
+-                cx.waker().wake_by_ref();
+-            }
+             Poll::Pending
+         }
+     }

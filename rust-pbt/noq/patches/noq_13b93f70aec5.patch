@@ -1,0 +1,116 @@
+--- a/noq-proto/src/connection/streams/recv.rs
++++ b/noq-proto/src/connection/streams/recv.rs
+@@ -18,10 +18,6 @@ pub(super) struct Recv {
+     sent_max_stream_data: u64,
+     pub(super) end: u64,
+     pub(super) stopped: bool,
+-    /// Connection-level flow control credit issued for data the application will never read
+-    ///
+-    /// Credit for data that is read is issued by [`Chunks::finalize`] instead.
+-    unread_credit: u64,
+ }
+ 
+ impl Recv {
+@@ -32,7 +28,6 @@ impl Recv {
+             sent_max_stream_data: initial_max_data,
+             end: 0,
+             stopped: false,
+-            unread_credit: 0,
+         })
+     }
+ 
+@@ -43,7 +38,6 @@ impl Recv {
+         self.sent_max_stream_data = initial_max_data;
+         self.end = 0;
+         self.stopped = false;
+-        self.unread_credit = 0;
+     }
+ 
+     /// Process a STREAM frame
+@@ -101,7 +95,7 @@ impl Recv {
+         self.stopped = true;
+         self.assembler.clear();
+         // Issue flow control credit for unread data
+-        let read_credits = self.take_unread_credit();
++        let read_credits = self.end - self.assembler.bytes_read();
+         // This may send a spurious STOP_SENDING if we've already received all data, but it's a bit
+         // fiddly to distinguish that from the case where we've received a FIN but are missing some
+         // data that the peer might still be trying to retransmit, in which case a STOP_SENDING is
+@@ -207,24 +201,6 @@ impl Recv {
+         Ok(true)
+     }
+ 
+-    /// Returns connection-level flow control credit owed for data that won't be read
+-    ///
+-    /// Data on stopped and reset streams is discarded rather than read by the application, so the
+-    /// credit it consumed must be returned some other way. This tracks what has already been
+-    /// returned, so each byte of the stream is credited exactly once whatever order stopping,
+-    /// resetting and receiving data happen in.
+-    pub(super) fn take_unread_credit(&mut self) -> u64 {
+-        let bytes_read = self.assembler.bytes_read();
+-        let total = match self.state {
+-            _ if self.stopped => self.end.max(self.final_offset().unwrap_or(0)),
+-            RecvState::ResetRecvd { size, .. } => size,
+-            RecvState::Recv { .. } => bytes_read,
+-        };
+-        let owed = total.saturating_sub(bytes_read + self.unread_credit);
+-        self.unread_credit += owed;
+-        owed
+-    }
+-
+     pub(super) fn reset_code(&self) -> Option<VarInt> {
+         match self.state {
+             RecvState::ResetRecvd { error_code, .. } => Some(error_code),
+--- a/noq-proto/src/connection/streams/state.rs
++++ b/noq-proto/src/connection/streams/state.rs
+@@ -291,16 +291,14 @@ impl StreamsState {
+             return Ok(ShouldTransmit(false));
+         }
+ 
+-        // We don't buffer data on stopped streams, so issue flow control credit immediately
+-        let credit = rs.take_unread_credit();
+-
+         // Stopped streams become closed instantly on FIN, so check whether we need to clean up
+         if closed {
+             let rs = self.recv.remove(&id).flatten().unwrap();
+             self.stream_recv_freed(id, rs);
+         }
+ 
+-        Ok(self.add_read_credits(credit))
++        // We don't buffer data on stopped streams, so issue flow control credit immediately
++        Ok(self.add_read_credits(new_bytes))
+     }
+ 
+     /// Process incoming RESET_STREAM frame
+@@ -342,7 +340,7 @@ impl StreamsState {
+             // Redundant reset
+             return Ok(ShouldTransmit(false));
+         }
+-        let credit = rs.take_unread_credit();
++        let bytes_read = rs.assembler.bytes_read();
+         let stopped = rs.stopped;
+         let end = rs.end;
+         if stopped {
+@@ -355,13 +353,15 @@ impl StreamsState {
+             self.events.push_back(StreamEvent::Readable { id });
+         }
+ 
+-        // Update connection-level flow control. `reset` checked that end <= final_offset.
+-        self.data_recvd = self
+-            .data_recvd
+-            .saturating_add(u64::from(final_offset) - end);
+-        Ok(match credit {
+-            0 => ShouldTransmit(false),
+-            _ => self.add_read_credits(credit),
++        // Update connection-level flow control
++        Ok(if bytes_read != final_offset.into_inner() {
++            // bytes_read is always <= end, so this won't underflow.
++            self.data_recvd = self
++                .data_recvd
++                .saturating_add(u64::from(final_offset) - end);
++            self.add_read_credits(u64::from(final_offset) - bytes_read)
++        } else {
++            ShouldTransmit(false)
+         })
+     }
+ 
