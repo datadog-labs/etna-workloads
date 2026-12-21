@@ -1,0 +1,73 @@
+--- a/src/contexts/attribute_reference.rs
++++ b/src/contexts/attribute_reference.rs
+@@ -125,6 +125,7 @@ impl Reference {
+ 
+         let component_result = value[1..]
+             .split('/')
++            .into_iter()
+             .map(|part| {
+                 if part.is_empty() {
+                     return Err(Error::DoubleOrTrailingSlash);
+--- a/src/segment.rs
++++ b/src/segment.rs
+@@ -179,20 +179,24 @@ impl Segment {
+     fn is_contained_in(
+         &self,
+         context: &Context,
+-        user_keys: &[String],
+-        context_targets: &[SegmentTarget],
++        keys: &[String],
++        targets: &[SegmentTarget],
+     ) -> bool {
+-        for target in context_targets {
++        if context.kind().is_user() && targets.is_empty() {
++            return keys.iter().any(|k| k == context.key());
++        }
++
++        for target in targets {
+             if let Some(context) = context.as_kind(&target.context_kind) {
+                 let key = context.key();
+                 if target.values.iter().any(|v| v == key) {
+                     return true;
+                 }
+-            }
+-        }
+ 
+-        if let Some(context) = context.as_kind(&Kind::user()) {
+-            return user_keys.contains(&context.key().to_string());
++                if context.kind().is_user() && keys.iter().any(|k| k == key) {
++                    return true;
++                }
++            }
+         }
+ 
+         false
+--- a/src/variation.rs
++++ b/src/variation.rs
+@@ -28,12 +28,11 @@ impl From<&VariationIndex> for BucketResult {
+ 
+ /// RolloutKind describes whether a rollout is a simple percentage rollout or represents an
+ /// experiment. Experiments have different behaviour for tracking and variation bucketing.
+-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq, Default)]
++#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+ #[serde(rename_all = "camelCase")]
+ pub enum RolloutKind {
+     /// Represents a simple percentage rollout. This is the default rollout kind, and will be assumed if
+     /// not otherwise specified.
+-    #[default]
+     Rollout,
+ 
+     /// Represents an experiment. Experiments have different behaviour for tracking and variation
+@@ -41,6 +40,12 @@ pub enum RolloutKind {
+     Experiment,
+ }
+ 
++impl Default for RolloutKind {
++    fn default() -> Self {
++        RolloutKind::Rollout
++    }
++}
++
+ /// Rollout describes how contexts will be bucketed into variations during a percentage rollout.
+ // Rollout is deserialized via a helper, IntermediateRollout, because of semantic ambiguity
+ // of the bucketBy Reference field.

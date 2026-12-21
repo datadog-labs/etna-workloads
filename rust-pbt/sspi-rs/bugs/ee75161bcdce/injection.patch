@@ -1,0 +1,54 @@
+--- a/src/negotiate/config.rs
++++ b/src/negotiate/config.rs
+@@ -33,10 +33,9 @@ impl NegotiateConfig {
+     /// Security packages are specified as a comma-separated list of package names in lowercase.
+     /// If the security package is not allowed, then prepend '!' to its name. Examples:
+     ///
+-    /// - "kerberos,ntlm" - allows both Kerberos and NTLM but not PKU2U.
+-    /// - "kerberos,!ntlm" - allows Kerberos but not NTLM and not PKU2U. Forces the use of Kerberos.
+-    /// - "!kerberos,ntlm" - allows NTLM but not Kerberos and not PKU2U. Forces the use of NTLM.
+-    /// - "!ntlm" - allows Kerberos and PKU2U but not NTLM.
++    /// - "kerberos,ntlm" - allows both Kerberos and NTLM.
++    /// - "kerberos,!ntlm" - allows Kerberos but not NTLM. Forces the use of Kerberos.
++    /// - "!kerberos,ntlm" - allows NTLM but not Kerberos. Forces the use of NTLM.
+     ///
+     /// If `package_list` is None, then all packages are allowed and Kerberos is preferred.
+     pub fn new(
+--- a/src/negotiate/mod.rs
++++ b/src/negotiate/mod.rs
+@@ -243,21 +243,10 @@ impl PackageListConfig {
+         let mut pku2u: bool = true;
+ 
+         if let Some(package_list) = &package_list {
+-            let mut use_default_packages_configuration = true;
+-
+             for package in package_list.split(',') {
+                 let (package_name, enabled) = if let Some(package_name) = package.strip_prefix('!') {
+                     (package_name.to_lowercase(), false)
+                 } else {
+-                    // If client requested at least one package, then we need to disable the default packages configuration.
+-                    if use_default_packages_configuration {
+-                        ntlm = false;
+-                        kerberos = false;
+-                        pku2u = false;
+-
+-                        use_default_packages_configuration = false;
+-                    }
+-
+                     let package_name = package.to_lowercase();
+                     (package_name, true)
+                 };
+@@ -661,13 +650,6 @@ impl Negotiate {
+             pku2u: is_pku2u,
+         } = package_list;
+ 
+-        if !is_ntlm && !is_kerberos && !is_pku2u {
+-            return Err(Error::new(
+-                ErrorKind::NoCredentials,
+-                "all security packages are disabled or invalid",
+-            ));
+-        }
+-
+         match &negotiated_protocol {
+             NegotiatedProtocol::Pku2u(pku2u) => {
+                 if !is_pku2u {
