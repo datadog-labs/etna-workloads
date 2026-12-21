@@ -1,0 +1,48 @@
+--- a/src/kerberos/client/generators.rs
++++ b/src/kerberos/client/generators.rs
+@@ -838,7 +838,7 @@ pub fn generate_tgs_ap_req(
+     }))
+ }
+ 
+-#[instrument(level = "trace", ret, skip_all)]
++#[instrument(level = "trace", ret)]
+ pub fn generate_ap_req(
+     ticket: Ticket,
+     session_key: &SecretSlice<u8>,
+@@ -856,7 +856,11 @@ pub fn generate_ap_req(
+         &encoded_authenticator,
+     )?;
+ 
+-    trace!(encrypted = ?encrypted_authenticator, "AP_REQ authenticator");
++    trace!(
++        plain = ?encoded_authenticator,
++        encrypted = ?encrypted_authenticator,
++        "AP_REQ authenticator",
++    );
+ 
+     Ok(ApReq::from(ApReqInner {
+         pvno: ExplicitContextTag0::from(IntegerAsn1::from(vec![KERBEROS_VERSION])),
+@@ -878,7 +882,7 @@ pub fn get_mech_list() -> MechTypeList {
+     MechTypeList::from(vec![MechType::from(oids::ms_krb5()), MechType::from(oids::krb5())])
+ }
+ 
+-#[instrument(level = "trace", ret, skip_all)]
++#[instrument(level = "trace", ret)]
+ pub fn generate_krb_priv_request(
+     ticket: Ticket,
+     session_key: &SecretSlice<u8>,
+@@ -912,8 +916,12 @@ pub fn generate_krb_priv_request(
+ 
+     let enc_part = cipher.encrypt(encryption_key, KRB_PRIV_ENC_PART, &encoded_krb_priv)?;
+ 
+-    trace!(?encryption_type, "KRB_PRIV encryption params",);
+-    trace!(encrypted = ?enc_part, "KRB_PRIV encrypted part");
++    trace!(?encryption_key, ?encryption_type, "KRB_PRIV encryption params",);
++    trace!(
++        plain = ?encoded_krb_priv,
++        encrypted = ?enc_part,
++        "KRB_PRIV encrypted part",
++    );
+ 
+     let krb_priv = KrbPriv::from(KrbPrivInner {
+         pvno: ExplicitContextTag0::from(IntegerAsn1::from(vec![KERBEROS_VERSION])),

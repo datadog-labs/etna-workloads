@@ -1,0 +1,30 @@
+--- a/crates/codecs/src/lib.rs
++++ b/crates/codecs/src/lib.rs
+@@ -305,24 +305,9 @@ where
+         for element in *self {
+             tmp.clear();
+ 
+-            // Prefix with the bytes actually written, not the returned metadata: some types return
+-            // flags (`Option`, `bool`) or 0 (`Vec`, `String`). For types returning their byte
+-            // length the encoding is unchanged. The decoder passes this byte count as `len`, so
+-            // `T::from_compact` must ignore `len` or accept the byte count (`Option` treats any
+-            // nonzero `len` as `Some`). Types that read `len` as an identifier (`Signature`,
+-            // `TxType`) cannot be framed this way and are rejected below.
+-            let metadata = element.to_compact(&mut tmp);
+-            if metadata != tmp.len() {
+-                // Only reached for metadata-returning types, so byte-length types pay nothing.
+-                let (decoded, _) = T::from_compact(&tmp, tmp.len());
+-                let mut reencoded = Vec::with_capacity(tmp.len());
+-                assert!(
+-                    decoded.to_compact(&mut reencoded) == metadata && reencoded == tmp,
+-                    "Compact element whose decoding depends on its returned metadata ({metadata}) \
+-                     cannot be framed in a Vec"
+-                );
+-            }
+-            encode_varuint(tmp.len(), buf);
++            // We don't know the length until we compact it
++            let length = element.to_compact(&mut tmp);
++            encode_varuint(length, buf);
+ 
+             buf.put_slice(&tmp);
+         }
