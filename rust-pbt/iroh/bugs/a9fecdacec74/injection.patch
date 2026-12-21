@@ -1,0 +1,108 @@
+--- a/iroh-dns-server/src/http/doh/extract.rs
++++ b/iroh-dns-server/src/http/doh/extract.rs
+@@ -15,7 +15,7 @@ use axum::{
+     extract::{ConnectInfo, FromRequest, FromRequestParts, Query},
+     http::Request,
+ };
+-use bytes::BytesMut;
++use bytes::Bytes;
+ use hickory_server::{
+     net::xfer::Protocol,
+     proto::{
+@@ -147,8 +147,7 @@ where
+ 
+             let req = Request::from_parts(parts, body);
+ 
+-            // `Bytes` would hold every chunk, and each chunk holds an 8 KiB hyper read buffer.
+-            let body = BytesMut::from_request(req, state)
++            let body = Bytes::from_request(req, state)
+                 .await
+                 .map_err(|err| AppError::new(err.status(), Some(err.body_text())))?;
+ 
+@@ -252,66 +251,3 @@ fn decode_request(bytes: &[u8], src_addr: SocketAddr) -> Result<DNSRequest, AppE
+         )),
+     }
+ }
+-
+-#[cfg(test)]
+-mod tests {
+-    use std::{
+-        convert::Infallible,
+-        net::Ipv4Addr,
+-        sync::{
+-            Arc,
+-            atomic::{AtomicUsize, Ordering},
+-        },
+-    };
+-
+-    use bytes::Bytes;
+-
+-    use super::*;
+-
+-    struct ReadBuffer {
+-        data: [u8; 8192],
+-        live: Arc<AtomicUsize>,
+-    }
+-
+-    impl AsRef<[u8]> for ReadBuffer {
+-        fn as_ref(&self) -> &[u8] {
+-            &self.data
+-        }
+-    }
+-
+-    impl Drop for ReadBuffer {
+-        fn drop(&mut self) {
+-            self.live.fetch_sub(1, Ordering::SeqCst);
+-        }
+-    }
+-
+-    #[tokio::test]
+-    async fn dns_query_body_releases_read_buffers() {
+-        // One TXT question for `example.`, no records.
+-        const QUERY: &[u8] =
+-            b"\x00\x00\x01\x00\x00\x01\x00\x00\x00\x00\x00\x00\x07example\x00\x00\x10\x00\x01";
+-
+-        let live = Arc::new(AtomicUsize::new(0));
+-        let chunks = QUERY.iter().map(move |&byte| {
+-            let held = live.fetch_add(1, Ordering::SeqCst);
+-            assert_eq!(
+-                held, 0,
+-                "read buffers of earlier body chunks are still held"
+-            );
+-            let mut data = [0; 8192];
+-            data[0] = byte;
+-            let buffer = ReadBuffer {
+-                data,
+-                live: live.clone(),
+-            };
+-            Ok::<_, Infallible>(Bytes::from_owner(buffer).slice(..1))
+-        });
+-        let mut req = Request::new(Body::from_stream(tokio_stream::iter(chunks)));
+-        req.extensions_mut()
+-            .insert(ConnectInfo(SocketAddr::from((Ipv4Addr::LOCALHOST, 53))));
+-
+-        DnsRequestBody::from_request(req, &())
+-            .await
+-            .expect("valid query");
+-    }
+-}
+--- a/iroh-dns-server/src/http/pkarr.rs
++++ b/iroh-dns-server/src/http/pkarr.rs
+@@ -2,7 +2,7 @@ use axum::{
+     extract::{Path, State},
+     response::IntoResponse,
+ };
+-use bytes::BytesMut;
++use bytes::Bytes;
+ use http::{StatusCode, header};
+ use iroh_base::PublicKey;
+ use iroh_dns::pkarr::SignedPacket;
+@@ -17,7 +17,7 @@ pub(super) const MAX_BODY_SIZE: usize = SignedPacket::MAX_BYTES - PublicKey::LEN
+ pub(super) async fn put(
+     State(state): State<AppState>,
+     Path(key): Path<String>,
+-    body: BytesMut,
++    body: Bytes,
+ ) -> Result<impl IntoResponse, AppError> {
+     let public_key = PublicKey::from_z32(&key)
+         .map_err(|e| AppError::new(StatusCode::BAD_REQUEST, Some(format!("invalid key: {e}"))))?;
