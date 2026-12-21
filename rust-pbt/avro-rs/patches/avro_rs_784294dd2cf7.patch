@@ -1,0 +1,77 @@
+--- a/avro/src/serde/ser_schema/mod.rs
++++ b/avro/src/serde/ser_schema/mod.rs
+@@ -432,7 +432,7 @@ impl<'s, 'w, W: Write, S: Borrow<Schema>> Serializer for SchemaAwareSerializer<'
+ 
+     fn serialize_unit_variant(
+         self,
+-        name: &'static str,
++        _name: &'static str,
+         variant_index: u32,
+         variant: &'static str,
+     ) -> Result<Self::Ok, Self::Error> {
+@@ -449,17 +449,15 @@ impl<'s, 'w, W: Write, S: Borrow<Schema>> Serializer for SchemaAwareSerializer<'
+                     Err(self.error("unit variant", format!(r#"Expected symbol "{variant}" at index {variant_index} in enum"#)))
+                 }
+             }
+-            Schema::Union(union) if (variant_index as usize) < union.variants().len() => match self.get_resolved_union_variant(union, variant_index)? {
++            Schema::Union(union) => match self.get_resolved_union_variant(union, variant_index)? {
+                 // Bare union
+                 Schema::Null => zig_i32(variant_index as i32, &mut *self.writer),
+                 Schema::Record(record) if record.fields.is_empty() && record.name.name() == variant => {
+                     // Union of records
+                     zig_i32(variant_index as i32, &mut *self.writer)
+                 }
+-                _ => UnionSerializer::new(self.writer, union, self.config).serialize_unit_variant(name, variant_index, variant)
++                _ => Err(self.error("unit variant", format!("Expected Schema::Null | Schema::Record(name: {variant}, fields: []) at index {variant_index} in the union"))),
+             }
+-            // This branch happens if the enum has more variants than the union, which is valid if the target schema is a enum schema in the union
+-            Schema::Union(union) => UnionSerializer::new(self.writer, union, self.config).serialize_unit_variant(name, variant_index, variant),
+             _ => Err(self.error("unit variant", format!("Expected Schema::Enum(symbols[{variant_index}] == {variant}) | Schema::Union(variants[{variant_index}] == Schema::Null | Schema::Record(name: {variant}, fields: []))"))),
+         }
+     }
+--- a/avro/src/serde/ser_schema/union.rs
++++ b/avro/src/serde/ser_schema/union.rs
+@@ -368,39 +368,11 @@ impl<'s, 'w, W: Write, S: Borrow<Schema>> Serializer for UnionSerializer<'s, 'w,
+ 
+     fn serialize_unit_variant(
+         self,
+-        name: &'static str,
+-        variant_index: u32,
+-        variant: &'static str,
++        _: &'static str,
++        _: u32,
++        _: &'static str,
+     ) -> Result<Self::Ok, Self::Error> {
+-        if let Some((index, Schema::Enum(enum_schema))) =
+-            self.union.find_named_schema(name, self.config.names)?
+-        {
+-            let variant_index = if enum_schema
+-                .symbols
+-                .get(variant_index as usize)
+-                .map(String::as_str)
+-                == Some(variant)
+-            {
+-                variant_index as i32
+-            } else if let Some(symbol) = enum_schema.symbols.iter().position(|s| s == variant) {
+-                symbol as i32
+-            } else {
+-                return Err(self.error(
+-                    "unit variant",
+-                    format!(r#"No variant named "{variant}" in enum schema"#),
+-                ));
+-            };
+-            let mut bytes_written = zig_i32(index as i32, &mut *self.writer)?;
+-            bytes_written += zig_i32(variant_index, &mut *self.writer)?;
+-            Ok(bytes_written)
+-        } else {
+-            Err(self.error(
+-                "unit variant",
+-                format!(
+-                    r#"Expected Schema::Enum(name: "{name}", symbols: [.., "{variant}", ..]) in variants"#
+-                ),
+-            ))
+-        }
++        Err(self.error("unit variant", "Nested unions are not supported"))
+     }
+ 
+     fn serialize_newtype_struct<T>(

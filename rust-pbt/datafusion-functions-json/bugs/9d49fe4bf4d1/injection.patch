@@ -1,0 +1,47 @@
+--- a/src/common.rs
++++ b/src/common.rs
+@@ -434,7 +434,7 @@ fn invoke_scalar_array<R: InvokeResult>(
+ 
+     // TODO: possible optimization here if path_array is a dictionary; can apply against the
+     // dictionary values directly for less work
+-    let output = zip_apply::<R>(
++    zip_apply::<R>(
+         RunArray::try_new(
+             &PrimitiveArray::<Int64Type>::new_scalar(i64::try_from(path_array.len()).expect("len out of i64 range"))
+                 .into_inner(),
+@@ -444,13 +444,9 @@ fn invoke_scalar_array<R: InvokeResult>(
+         .expect("type known"),
+         path_array,
+         jiter_find,
+-    )?;
+-    if returns_dictionary::<R>(&scalar.data_type()) {
+-        // ensure return is a dictionary to satisfy the declaration in return_type_check
+-        Ok(ColumnarValue::Array(Arc::new(wrap_as_large_dictionary(output))))
+-    } else {
+-        Ok(ColumnarValue::Array(output))
+-    }
++    )
++    // FIXME edge cases where scalar is wrapped in a dictionary, should return a dictionary?
++    .map(ColumnarValue::Array)
+ }
+ 
+ fn invoke_scalar_scalars<R: InvokeResult>(
+@@ -460,16 +456,8 @@ fn invoke_scalar_scalars<R: InvokeResult>(
+ ) -> DataFusionResult<ColumnarValue> {
+     let s = extract_json_scalar(scalar)?;
+     let value = R::scalar(jiter_find(s, path).ok());
+-    if returns_dictionary::<R>(&scalar.data_type()) {
+-        // ensure return is a dictionary to satisfy the declaration in return_type_check; a null
+-        // value expands to null keys, as the array paths build
+-        Ok(ColumnarValue::Scalar(ScalarValue::Dictionary(
+-            Box::new(DataType::Int64),
+-            Box::new(value),
+-        )))
+-    } else {
+-        Ok(ColumnarValue::Scalar(value))
+-    }
++    // FIXME edge cases where scalar is wrapped in a dictionary, should return a dictionary?
++    Ok(ColumnarValue::Scalar(value))
+ }
+ 
+ fn zip_apply<'a, R: InvokeResult>(

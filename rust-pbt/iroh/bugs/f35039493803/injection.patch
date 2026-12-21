@@ -1,0 +1,41 @@
+--- a/iroh-relay/src/client/tls.rs
++++ b/iroh-relay/src/client/tls.rs
+@@ -131,7 +131,7 @@ impl MaybeTlsStreamBuilder {
+         tls_connector: &tokio_rustls::TlsConnector,
+     ) -> Result<util::Chain<std::io::Cursor<Bytes>, MaybeTlsStream<tokio::net::TcpStream>>, DialError>
+     {
+-        debug!(%self.url, proxy_url = %with_password_masked(&proxy_url), "dial url via proxy");
++        debug!(%self.url, %proxy_url, "dial url via proxy");
+ 
+         let tcp_stream = dial_happy_eyeballs(&self.dns_resolver, &proxy_url, self.prefer_ipv6)
+             .await
+@@ -186,11 +186,7 @@ impl MaybeTlsStreamBuilder {
+             to_encode.push(b':');
+             to_encode.extend(percent_decode_str(proxy_url.password().unwrap_or_default()));
+             let encoded = BASE64.encode(&to_encode);
+-            let mut value = http::HeaderValue::try_from(format!("Basic {encoded}"))
+-                .expect("base64 is a valid header value");
+-            // Keeps the credentials out of the request's `Debug` output.
+-            value.set_sensitive(true);
+-            req_builder = req_builder.header("Proxy-Authorization", value);
++            req_builder = req_builder.header("Proxy-Authorization", format!("Basic {encoded}"));
+         }
+         let req = req_builder
+             .body(Empty::<Bytes>::new())
+@@ -378,16 +374,6 @@ fn url_port(url: &Url) -> Option<u16> {
+     }
+ }
+ 
+-/// Returns `url` with its password, if it has one, replaced by `***`, so it can be logged.
+-fn with_password_masked(url: &Url) -> Url {
+-    let mut url = url.clone();
+-    if url.password().is_some() {
+-        // Cannot fail: a URL that has a password can have one set.
+-        url.set_password(Some("***")).ok();
+-    }
+-    url
+-}
+-
+ #[cfg(test)]
+ mod tests {
+     use std::net::{Ipv4Addr, Ipv6Addr};

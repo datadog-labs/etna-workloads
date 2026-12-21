@@ -1,0 +1,211 @@
+--- a/src/composed/message/parser.rs
++++ b/src/composed/message/parser.rs
+@@ -3,8 +3,6 @@ use std::{
+     path::Path,
+ };
+ 
+-use log::warn;
+-
+ use super::{
+     DebugBufRead, MessageReader, PacketBodyReader,
+     reader::{CompressedDataReader, LiteralDataReader, SignatureManyReader},
+@@ -12,8 +10,9 @@ use super::{
+ use crate::{
+     armor::{BlockType, DearmorOptions},
+     composed::{Edata, Esk, SignaturePacket, message::Message, shared::is_binary},
+-    errors::{Error, Result, bail, format_err, unimplemented_err},
++    errors::{Result, bail, format_err, unimplemented_err},
+     packet::{ProtectedDataConfig, SymEncryptedProtectedDataConfig},
++    parsing_reader::BufReadParsing,
+     types::{PkeskVersion, SkeskVersion, Tag},
+ };
+ 
+@@ -99,16 +98,6 @@ impl<'a> MessageParser<'a> {
+                                 packet.packet_header(),
+                                 &mut packet,
+                             )?;
+-                            // RFC 9580, section 5.2.5: a malformed signature is ignored for
+-                            // validation, but must not halt processing.
+-                            let signature = match packet.ensure_consumed() {
+-                                Ok(()) => signature,
+-                                Err(Error::PacketTooLarge { size }) => {
+-                                    warn!("ignoring signature with {size} trailing bytes");
+-                                    signature.into_unknown()
+-                                }
+-                                Err(err) => return Err(err),
+-                            };
+                             self.messages.push(SignaturePacket::Signature { signature });
+                             // Keep original is_nested - the outer Signed message inherits it.
+                             self.current = MessageParserState::Start {
+@@ -126,16 +115,6 @@ impl<'a> MessageParser<'a> {
+                                 packet.packet_header(),
+                                 &mut packet,
+                             )?;
+-                            // RFC 9580, section 5.2.5: a malformed one-pass signature is ignored for
+-                            // validation, but must not halt processing.
+-                            let signature = match packet.ensure_consumed() {
+-                                Ok(()) => signature,
+-                                Err(Error::PacketTooLarge { size }) => {
+-                                    warn!("ignoring one-pass signature with {size} trailing bytes");
+-                                    signature.into_unknown()
+-                                }
+-                                Err(err) => return Err(err),
+-                            };
+                             self.messages.push(SignaturePacket::Ops { signature });
+                             // Keep original is_nested - the outer Signed message inherits it.
+                             self.current = MessageParserState::Start {
+@@ -165,16 +144,20 @@ impl<'a> MessageParser<'a> {
+                             return self.finish(message, is_nested);
+                         }
+                         Tag::Padding => {
++                            // drain reader
++                            packet.drain()?;
+                             // Keep original is_nested since Padding is a skipped packet
+                             self.current = MessageParserState::Start {
+-                                packets: crate::packet::PacketParser::new(packet.skip()?),
++                                packets: crate::packet::PacketParser::new(packet.into_inner()?),
+                                 is_nested,
+                                 is_first,
+                             };
+                         }
+                         Tag::Marker => {
++                            // drain reader
++                            packet.drain()?;
+                             self.current = MessageParserState::Start {
+-                                packets: crate::packet::PacketParser::new(packet.skip()?),
++                                packets: crate::packet::PacketParser::new(packet.into_inner()?),
+                                 is_nested,
+                                 is_first,
+                             };
+@@ -182,8 +165,10 @@ impl<'a> MessageParser<'a> {
+                         Tag::UnassignedNonCritical(_) | Tag::Experimental(_) => {
+                             // Skip "Unassigned Non-Critical" and "Private or Experimental Use" packets
+ 
++                            // drain reader
++                            packet.drain()?;
+                             self.current = MessageParserState::Start {
+-                                packets: crate::packet::PacketParser::new(packet.skip()?),
++                                packets: crate::packet::PacketParser::new(packet.into_inner()?),
+                                 is_nested,
+                                 is_first,
+                             };
+@@ -283,10 +268,14 @@ impl<'a> MessageParser<'a> {
+                     }));
+                 }
+                 Tag::Padding => {
+-                    packets = crate::packet::PacketParser::new(packet.skip()?);
++                    // drain reader
++                    packet.drain()?;
++                    packets = crate::packet::PacketParser::new(packet.into_inner()?);
+                 }
+                 Tag::Marker => {
+-                    packets = crate::packet::PacketParser::new(packet.skip()?);
++                    // drain reader
++                    packet.drain()?;
++                    packets = crate::packet::PacketParser::new(packet.into_inner()?);
+                 }
+                 _ => {
+                     bail!("unexpected tag in an encrypted message: {:?}", tag);
+--- a/src/composed/message/reader/packet_body.rs
++++ b/src/composed/message/reader/packet_body.rs
+@@ -134,42 +134,7 @@ impl<R: BufRead> PacketBodyReader<R> {
+         matches!(self.state, State::Done { .. })
+     }
+ 
+-    /// Skips the rest of the packet body, and fails if any of it was left unread.
+-    pub(crate) fn ensure_consumed(&mut self) -> crate::errors::Result<()> {
+-        let size = self.skip_rest()?;
+-        if size > 0 {
+-            return Err(crate::errors::Error::PacketTooLarge { size });
+-        }
+-        Ok(())
+-    }
+-
+-    /// Returns the source positioned after this packet, and fails if part of the body was left unread.
+-    pub fn into_inner(mut self) -> io::Result<R> {
+-        self.ensure_consumed()
+-            .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+-        self.into_source()
+-    }
+-
+-    /// Skips the rest of this packet and returns the source, positioned after it.
+-    pub fn skip(mut self) -> io::Result<R> {
+-        self.skip_rest()?;
+-        self.into_source()
+-    }
+-
+-    /// Skips the rest of the packet body and returns how many bytes it skipped.
+-    fn skip_rest(&mut self) -> io::Result<u64> {
+-        let mut skipped = 0;
+-        loop {
+-            let len = self.fill_buf()?.len();
+-            if len == 0 {
+-                return Ok(skipped);
+-            }
+-            self.consume(len);
+-            skipped += len as u64;
+-        }
+-    }
+-
+-    fn into_source(self) -> io::Result<R> {
++    pub fn into_inner(self) -> io::Result<R> {
+         match self.state {
+             State::Body { source, .. } => Ok(source.into_inner()),
+             State::Done { source } => Ok(source),
+--- a/src/packet/one_pass_signature.rs
++++ b/src/packet/one_pass_signature.rs
+@@ -120,18 +120,6 @@ impl OnePassSignature {
+         }
+     }
+ 
+-    /// Marks this OPS as unknown, so no signature matches it.
+-    pub(crate) fn into_unknown(self) -> Self {
+-        let version = self.version();
+-        Self {
+-            version_specific: OpsVersionSpecific::Unknown {
+-                version,
+-                data: Bytes::new(),
+-            },
+-            ..self
+-        }
+-    }
+-
+     /// Check if this OPS contains the same metadata as `sig`.
+     ///
+     /// This is used to determine if the Signature packet in a one pass signed message is acceptable
+--- a/src/packet/signature/types.rs
++++ b/src/packet/signature/types.rs
+@@ -222,12 +222,6 @@ impl Signature {
+         }
+     }
+ 
+-    /// Marks this signature as unknown, so it never verifies.
+-    pub(crate) fn into_unknown(self) -> Self {
+-        let version = self.version();
+-        Self::unknown(self.packet_header, version, Bytes::new())
+-    }
+-
+     pub fn from_config(
+         config: SignatureConfig,
+         signed_hash_value: [u8; 2],
+--- a/src/packet/single.rs
++++ b/src/packet/single.rs
+@@ -105,15 +105,9 @@ impl Packet {
+             Ok(res) => {
+                 if drained_bytes > 0 {
+                     warn!("failed to consume data: {drained_bytes} bytes too many");
+-                    match res {
+-                        // RFC 9580, section 5.2.5: a malformed signature is ignored for
+-                        // validation, but must not halt processing.
+-                        Packet::Signature(signature) => Ok(signature.into_unknown().into()),
+-                        Packet::OnePassSignature(ops) => Ok(ops.into_unknown().into()),
+-                        _ => Err(Error::PacketTooLarge {
+-                            size: drained_bytes,
+-                        }),
+-                    }
++                    Err(Error::PacketTooLarge {
++                        size: drained_bytes,
++                    })
+                 } else {
+                     Ok(res)
+                 }

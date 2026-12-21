@@ -1,0 +1,36 @@
+--- a/src/auth_identity.rs
++++ b/src/auth_identity.rs
+@@ -218,15 +218,11 @@ impl Username {
+     /// Attempts to guess the right name format for the account name/domain combo
+     ///
+     /// If no netbios domain name is provided, or if it is an empty string, the username will
+-    /// be parsed as either a user principal name or a down-level logon name. The same applies when
+-    /// the netbios domain name is the local machine qualifier (`.`) and the account name is already
+-    /// qualified, as in `AzureAD\user@example.com` (#766).
++    /// be parsed as either a user principal name or a down-level logon name.
+     ///
+     /// It falls back to a down-level logon name when the format can’t be guessed.
+     pub fn new(account_name: &str, netbios_domain_name: Option<&str>) -> Result<Self, UsernameError> {
+         match netbios_domain_name {
+-            // NOTE: `.` is the local machine qualifier in front of an already-qualified account name.
+-            Some(".") if account_name.contains('\\') => Self::parse(account_name),
+             Some(netbios_domain_name) if !netbios_domain_name.is_empty() => {
+                 Self::new_down_level_logon_name(account_name, netbios_domain_name)
+             }
+@@ -243,16 +239,7 @@ impl Username {
+     /// everything after it is the account name, so `MicrosoftAccount\user@example.com` parses as
+     /// NetBIOS domain `MicrosoftAccount` with account name `user@example.com` — matching how
+     /// Windows itself reads that qualification.
+-    ///
+-    /// A local machine qualifier (`.\`) in front of an already-qualified name is dropped, so
+-    /// `.\AzureAD\user@example.com` parses the same as `AzureAD\user@example.com` (#766). A `.\`
+-    /// in front of an unqualified account name is kept as its NetBIOS domain.
+     pub fn parse(value: &str) -> Result<Self, UsernameError> {
+-        let value = match value.strip_prefix(".\\") {
+-            Some(qualified_name) if qualified_name.contains('\\') => qualified_name,
+-            _ => value,
+-        };
+-
+         match (value.split_once('\\'), value.rsplit_once('@')) {
+             (None, None) => Ok(Self {
+                 value: value.to_owned(),

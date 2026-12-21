@@ -1,0 +1,24 @@
+--- a/src/crypto/rsa.rs
++++ b/src/crypto/rsa.rs
+@@ -150,20 +150,7 @@ impl Decryptor for SecretKey {
+ 
+     /// RSA decryption using PKCS1v15 padding.
+     fn decrypt(&self, mpi: Self::EncryptionFields<'_>) -> Result<Zeroizing<Vec<u8>>> {
+-        // An MPI carries no leading zero octets, so a ciphertext whose
+-        // value is below 2^(8 * (k - 1)) arrives shorter than the modulus
+-        // (about one in 256 of them). The RSA crate takes exactly k octets
+-        // (RFC 8017, section 7.2.2, step 1), so pad it back out, as
+-        // `verify` does for short signatures.
+-        let ciphertext = mpi.as_ref();
+-        let size = self.0.size();
+-        let m = if ciphertext.len() < size {
+-            let mut padded = vec![0u8; size - ciphertext.len()];
+-            padded.extend_from_slice(ciphertext);
+-            self.0.decrypt(Pkcs1v15Encrypt, &padded)?
+-        } else {
+-            self.0.decrypt(Pkcs1v15Encrypt, ciphertext)?
+-        };
++        let m = self.0.decrypt(Pkcs1v15Encrypt, mpi.as_ref())?;
+ 
+         Ok(m.into())
+     }

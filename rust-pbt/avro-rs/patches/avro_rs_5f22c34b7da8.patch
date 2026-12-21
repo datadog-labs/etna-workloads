@@ -1,0 +1,24 @@
+--- a/avro/src/reader/block.rs
++++ b/avro/src/reader/block.rs
+@@ -161,20 +161,7 @@ impl<'r, R: Read> Block<'r, R> {
+                 // and replace `buf` with the new one, instead of reusing the same buffer.
+                 // We can address this by using some "limited read" type to decode directly
+                 // into the buffer. But this is fine, for now.
+-                self.codec.decompress(&mut self.buf)?;
+-
+-                // The declared object count is attacker-controlled header data
+-                // and is not otherwise required to be backed by actual bytes:
+-                // with a zero-width writer schema (e.g. "null") every object
+-                // decodes without consuming input, so a ~80-byte file could
+-                // declare 2^62 objects and make readers spin or OOM on
+-                // collect(). A count larger than the decompressed block size
+-                // is only possible for such zero-width datums; bound it by
+-                // the allocation budget instead of trusting the header.
+-                if self.message_count > self.buf.len() {
+-                    util::safe_collection_len::<Value>(self.message_count)?;
+-                }
+-                Ok(())
++                self.codec.decompress(&mut self.buf)
+             }
+             Err(Details::ReadVariableIntegerBytes(io_err)) => {
+                 if let ErrorKind::UnexpectedEof = io_err.kind() {

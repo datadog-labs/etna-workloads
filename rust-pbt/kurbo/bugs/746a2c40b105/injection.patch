@@ -1,0 +1,136 @@
+--- a/kurbo/src/common.rs
++++ b/kurbo/src/common.rs
+@@ -644,8 +644,10 @@ fn depressed_cubic_dominant(g: f64, h: f64) -> f64 {
+ /// It is assumed that `ya < 0.0` and `yb > 0.0`, otherwise unexpected
+ /// results may occur.
+ ///
+-/// The `a` and `b` parameters represent the lower and upper bounds of
+-/// the bracket searched for a solution.
++/// The value of `epsilon` must be larger than 2^-63 times `b - a`,
++/// otherwise integer overflow may occur. The `a` and `b` parameters
++/// represent the lower and upper bounds of the bracket searched for a
++/// solution.
+ ///
+ /// The ITP method has tuning parameters. This implementation hardwires
+ /// k2 to 2, both because it avoids an expensive floating point
+@@ -659,8 +661,7 @@ fn depressed_cubic_dominant(g: f64, h: f64) -> f64 {
+ /// function is smooth, a value of 1 gives the secant method more of a
+ /// chance to engage, so the average number of iterations is likely
+ /// lower, though there can be one more iteration than bisection in the
+-/// worst case. Its maximum value is 10 for numerical reasons, and this
+-/// is checked in debug builds.
++/// worst case.
+ ///
+ /// The `k1` parameter is harder to characterize, and interested users
+ /// are referred to the paper, as well as encouraged to do empirical
+@@ -668,9 +669,8 @@ fn depressed_cubic_dominant(g: f64, h: f64) -> f64 {
+ /// suggested, and this is confirmed to give good results.
+ ///
+ /// When the function is monotonic, the returned result is guaranteed to
+-/// be within `epsilon` of the zero crossing, or within `f64::EPSILON`
+-/// times the larger endpoint magnitude if `epsilon` is smaller than that.
+-/// For more detailed analysis, again see the paper.
++/// be within `epsilon` of the zero crossing. For more detailed analysis,
++/// again see the paper.
+ ///
+ /// [ITP method]: https://en.wikipedia.org/wiki/ITP_Method
+ /// [An Enhancement of the Bisection Method Average Performance Preserving Minmax Optimality]: https://dl.acm.org/doi/10.1145/3423597
+@@ -697,9 +697,8 @@ pub fn solve_itp(
+ 
+ /// A variant ITP solver that allows fallible functions.
+ ///
+-/// Another difference: it returns the bracket that contains the root, which
+-/// may be important if the function has a discontinuity. The midpoint of the
+-/// bracket meets the guarantee stated in [`solve_itp`].
++/// Another difference: it returns the bracket that contains the root,
++/// which may be important if the function has a discontinuity.
+ #[allow(clippy::too_many_arguments)]
+ pub(crate) fn solve_itp_fallible<E>(
+     mut f: impl FnMut(f64) -> Result<f64, E>,
+@@ -711,18 +710,12 @@ pub(crate) fn solve_itp_fallible<E>(
+     mut ya: f64,
+     mut yb: f64,
+ ) -> Result<(f64, f64), E> {
+-    // Protect against unreasonably small (unattainable) epsilon values.
+-    let magnitude = a.abs().max(b.abs());
+-    let epsilon = epsilon.max(f64::EPSILON * magnitude).max(f64::from_bits(1));
+     let n1_2 = (((b - a) / epsilon).log2().ceil() - 1.0).max(0.0) as usize;
+-    debug_assert!(n0 <= 10, "n0 has a maximum value of 10");
+     let nmax = n0 + n1_2;
+     let mut scaled_epsilon = epsilon * (1u64 << nmax) as f64;
+     while b - a > 2.0 * epsilon {
+         let x1_2 = 0.5 * (a + b);
+-        // Not covered by the original paper: r could become negative because of
+-        // floating point precision issues.
+-        let r = (scaled_epsilon - 0.5 * (b - a)).max(0.0);
++        let r = scaled_epsilon - 0.5 * (b - a);
+         let xf = (yb * a - ya * b) / (yb - ya);
+         let sigma = x1_2 - xf;
+         // This has k2 = 2 hardwired for efficiency.
+--- a/kurbo/src/fit.rs
++++ b/kurbo/src/fit.rs
+@@ -282,14 +282,13 @@ impl CurveDist {
+     }
+ 
+     /// Evaluate distance based on arc length parametrization
+-    fn eval_arc(&self, c: CubicBez, accuracy: f64) -> Option<f64> {
+-        // This value is empirically determined to provide sufficient accuracy.
+-        let arc_accuracy = 1e-3 * accuracy;
+-        let c_arclen = c.arclen(arc_accuracy);
++    fn eval_arc(&self, c: CubicBez, acc2: f64) -> Option<f64> {
++        // TODO: this could perhaps be tuned.
++        const EPS: f64 = 1e-9;
++        let c_arclen = c.arclen(EPS);
+         let mut max_err2 = 0.0;
+-        let acc2 = accuracy * accuracy;
+         for (sample, s) in self.samples.iter().zip(&self.arcparams) {
+-            let t = c.inv_arclen(c_arclen * s, arc_accuracy);
++            let t = c.inv_arclen(c_arclen * s, EPS);
+             let err = sample.p.distance_squared(c.eval(t));
+             max_err2 = err.max(max_err2);
+             if max_err2 > acc2 {
+@@ -322,21 +321,16 @@ impl CurveDist {
+         Some(max_err2)
+     }
+ 
+-    fn eval_dist(
+-        &mut self,
+-        source: &impl ParamCurveFit,
+-        c: CubicBez,
+-        accuracy: f64,
+-    ) -> Option<f64> {
++    fn eval_dist(&mut self, source: &impl ParamCurveFit, c: CubicBez, acc2: f64) -> Option<f64> {
+         // Always compute cheaper distance, hoping for early-out.
+-        let ray_dist = self.eval_ray(c, accuracy * accuracy)?;
++        let ray_dist = self.eval_ray(c, acc2)?;
+         if !self.spicy {
+             return Some(ray_dist);
+         }
+         if self.arcparams.is_empty() {
+             self.compute_arc_params(source);
+         }
+-        self.eval_arc(c, accuracy)
++        self.eval_arc(c, acc2)
+     }
+ }
+ 
+@@ -448,7 +442,7 @@ pub fn fit_to_cubic(
+     let mut best_err2 = None;
+     for (cand, d0, d1) in cubic_fit(th0, th1, unit_area, mx) {
+         let c = aff * cand;
+-        if let Some(err2) = curve_dist.eval_dist(source, c, accuracy) {
++        if let Some(err2) = curve_dist.eval_dist(source, c, acc2) {
+             fn scale_f(d: f64) -> f64 {
+                 1.0 + (d - D_PENALTY_ELBOW).max(0.0) * D_PENALTY_SLOPE
+             }
+--- a/kurbo/src/param_curve.rs
++++ b/kurbo/src/param_curve.rs
+@@ -109,7 +109,7 @@ pub trait ParamCurveArclen: ParamCurve {
+         }
+         let mut t_last = 0.0;
+         let mut arclen_last = 0.0;
+-        let epsilon = (accuracy / total_arclen).max(f64::EPSILON);
++        let epsilon = accuracy / total_arclen;
+         let n = 1.0 - epsilon.log2().ceil().min(0.0);
+         let inner_accuracy = accuracy / n;
+         let f = |t: f64| {

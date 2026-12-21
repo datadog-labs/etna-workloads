@@ -1,0 +1,38 @@
+--- a/src/de/read.rs
++++ b/src/de/read.rs
+@@ -50,30 +50,11 @@ pub trait Reader {
+         destination: &mut [MaybeUninit<u8>],
+     ) -> Result<(), DecodeError> {
+         let len = destination.len();
+-        if let Some(source) = self.peek_read(len) {
+-            // Reader is safe to implement, so do not trust the returned slice's length for safety.
+-            let Some(source) = source.get(..len) else {
+-                return crate::error::cold_decode_error_unexpected_end(len - source.len());
+-            };
+-            // SAFETY: source contains len initialized bytes, and destination is a distinct, writable
+-            // slice of the same length. Copying into MaybeUninit storage initializes these bytes.
+-            unsafe {
+-                core::ptr::copy_nonoverlapping(
+-                    source.as_ptr(),
+-                    destination.as_mut_ptr().cast::<u8>(),
+-                    len,
+-                );
+-            }
+-            self.consume(len);
+-            Ok(())
+-        } else {
+-            destination.fill(MaybeUninit::new(0));
+-            // SAFETY: every byte was initialized above, and MaybeUninit<u8> has the layout of u8.
+-            let bytes = unsafe {
+-                core::slice::from_raw_parts_mut(destination.as_mut_ptr().cast::<u8>(), len)
+-            };
+-            self.read(bytes)
+-        }
++        // SAFETY: (pre-fix behaviour) the uninitialized destination is handed to `read` as-is.
++        let bytes = unsafe {
++            core::slice::from_raw_parts_mut(destination.as_mut_ptr().cast::<u8>(), len)
++        };
++        self.read(bytes)
+     }
+ 
+     /// Returns a raw pointer to at least `len` contiguous readable bytes if supported by this reader.

@@ -1,6 +1,6 @@
 # rust-pbt: historical bugs in Rust crates with property-based tests
 
-40 workloads, one per Rust crate, with **265 strict historical bugs** re-injected
+62 workloads, one per Rust crate, with **399 strict historical bugs** re-injected
 into a pinned release of each crate. They come from a study of whether the case
 counts that Rust projects give their property-based tests (proptest's default
 256, quickcheck's 100, or a count set in code or CI) are high enough to catch
@@ -10,23 +10,39 @@ measurement of how the crate's **own** property tests detect it.
 | Workload | Release | Upstream license | Bugs | verbatim / adapted | caught by the crate's properties |
 |---|---|---|---|---|---|
 | [`atoi/`](atoi) | v3.1.1 | MIT | 1 | 1 / 0 | 0 |
+| [`avro-rs/`](avro-rs) | rel/release-0.23.0 | Apache-2.0 | 12 | 8 / 4 | 0 |
 | [`bao-tree/`](bao-tree) | v0.17.0 | MIT OR Apache-2.0 | 3 | 2 / 1 | 1 |
+| [`bincode/`](bincode) | v3.2.1 | MIT OR Apache-2.0 | 5 | 4 / 1 | 1 |
+| [`capnproto-rust/`](capnproto-rust) | capnpc-v0.28.5 | MIT | 11 | 9 / 2 | 0 |
 | [`client_rust/`](client_rust) | v0.26.0 | Apache-2.0 OR MIT | 1 | 1 / 0 | 0 |
+| [`codspeed-rust/`](codspeed-rust) | v6.2.0 | Apache-2.0 OR MIT | 1 | 1 / 0 | 0 |
 | [`compact_str/`](compact_str) | v0.10.0 | MIT | 2 | 1 / 1 | 0 |
 | [`crypto-bigint/`](crypto-bigint) | v0.7.12 | Apache-2.0 OR MIT | 15 | 15 / 0 | 1 |
+| [`datafusion-functions-json/`](datafusion-functions-json) | v0.56.0 | Apache-2.0 | 13 | 3 / 10 | 7 |
+| [`discv5/`](discv5) | v0.12.0 | Apache-2.0 | 8 | 6 / 2 | 2 |
+| [`edit-distance/`](edit-distance) | 2.2.2 | Apache-2.0 | 1 | 0 / 1 | 1 |
 | [`etherparse/`](etherparse) | v0.21.1 | MIT OR Apache-2.0 | 2 | 1 / 1 | 2 |
 | [`flate2/`](flate2) | v1.1.11 | MIT OR Apache-2.0 | 6 | 5 / 1 | 0 |
+| [`future-queue/`](future-queue) | 0.4.1 | MIT OR Apache-2.0 | 1 | 1 / 0 | 0 |
 | [`guppy/`](guppy) | target-spec-3.8.0 | MIT OR Apache-2.0 | 8 | 8 / 0 | 0 |
+| [`highway-rs/`](highway-rs) | v1.3.0 | MIT | 1 | 1 / 0 | 0 |
 | [`ic-stable-structures/`](ic-stable-structures) | v0.7.2 | Apache-2.0 | 2 | 2 / 0 | 0 |
+| [`incrementalmerkletree/`](incrementalmerkletree) | shardtree-v0.8.2 | MIT OR Apache-2.0 | 2 | 1 / 1 | 0 |
+| [`iroh/`](iroh) | v1.7.0 | Apache-2.0 OR MIT | 19 | 19 / 0 | 0 |
 | [`jiff/`](jiff) | 1.1.1 | Unlicense OR MIT | 31 | 29 / 2 | 0 |
+| [`jsonb/`](jsonb) | v0.6.0 | Apache-2.0 | 2 | 0 / 2 | 0 |
+| [`kurbo/`](kurbo) | v0.13.2 | MIT OR Apache-2.0 | 5 | 5 / 0 | 0 |
 | [`leb128/`](leb128) | 0.2.7 | MIT OR Apache-2.0 | 1 | 1 / 0 | 1 |
 | [`lexpr/`](lexpr) | serde-lexpr/v0.1.3 | MIT OR Apache-2.0 | 4 | 2 / 2 | 0 |
 | [`libp2p/`](libp2p) | libp2p-identity-v0.3.1 | MIT | 8 | 8 / 0 | 0 |
 | [`librustzcash/`](librustzcash) | zcash_client_sqlite-0.24.0 | MIT OR Apache-2.0 | 2 | 2 / 0 | 0 |
+| [`libsystemd-rs/`](libsystemd-rs) | v0.7.2 | MIT OR Apache-2.0 | 1 | 1 / 0 | 0 |
 | [`matrixcompare/`](matrixcompare) | v0.3.0 | MIT | 1 | 1 / 0 | 0 |
 | [`metrics/`](metrics) | metrics-v0.25.1 | MIT | 3 | 3 / 0 | 0 |
 | [`nalgebra/`](nalgebra) | v0.35.0 | Apache-2.0 | 5 | 5 / 0 | 1 |
+| [`ndarray/`](ndarray) | 0.17.2 | MIT OR Apache-2.0 | 2 | 2 / 0 | 0 |
 | [`nextest/`](nextest) | cargo-nextest-0.9.154 | MIT OR Apache-2.0 | 11 | 11 / 0 | 0 |
+| [`noq/`](noq) | noq-proto-v1.7.0 | MIT OR Apache-2.0 | 22 | 22 / 0 | 0 |
 | [`orc-rust/`](orc-rust) | v0.9.0 | Apache-2.0 | 7 | 7 / 0 | 0 |
 | [`orion/`](orion) | 0.18.1 | MIT | 4 | 4 / 0 | 0 |
 | [`quick-junit/`](quick-junit) | quick-junit-0.9.0 | Apache-2.0 OR MIT | 1 | 0 / 1 | 0 |
@@ -34,18 +50,24 @@ measurement of how the crate's **own** property tests detect it.
 | [`radix_trie/`](radix_trie) | v0.3.1 | MIT | 1 | 0 / 1 | 0 |
 | [`rangemap/`](rangemap) | v1.9.0 | MIT OR Apache-2.0 | 1 | 1 / 0 | 0 |
 | [`redis-rs/`](redis-rs) | redis-1.8.0 | BSD-3-Clause | 8 | 8 / 0 | 0 |
+| [`reth-core/`](reth-core) | v0.9.0 | MIT OR Apache-2.0 | 2 | 2 / 0 | 0 |
 | [`roaring/`](roaring) | v0.12.0 | MIT OR Apache-2.0 | 10 | 9 / 1 | 1 |
+| [`rpgp/`](rpgp) | v0.23.0 | MIT OR Apache-2.0 | 12 | 12 / 0 | 1 |
+| [`rust-server-sdk-evaluation/`](rust-server-sdk-evaluation) | 2.3.1 | Apache-2.0 | 2 | 2 / 0 | 0 |
 | [`rustcrypto-elliptic-curves/`](rustcrypto-elliptic-curves) | p521/v0.14.1 | Apache-2.0 OR MIT | 6 | 6 / 0 | 0 |
 | [`rustcrypto-formats/`](rustcrypto-formats) | x509-cert/v0.3.2 | Apache-2.0 OR MIT | 34 | 27 / 7 | 4 |
 | [`rustcrypto-utils/`](rustcrypto-utils) | block-buffer-v0.12.3 | Apache-2.0 OR MIT | 1 | 1 / 0 | 0 |
 | [`rustworkx/`](rustworkx) | 0.18.0 | Apache-2.0 | 1 | 1 / 0 | 0 |
 | [`simd-json/`](simd-json) | v0.19.0 | Apache-2.0 OR MIT | 10 | 10 / 0 | 0 |
 | [`slatedb/`](slatedb) | bindings/go/v0.18.1 | Apache-2.0 | 16 | 16 / 0 | 1 |
+| [`sonora/`](sonora) | sonora-aec3-v0.3.0 | BSD-3-Clause | 5 | 5 / 0 | 0 |
+| [`sspi-rs/`](sspi-rs) | v2026.12.15.0 | MIT OR Apache-2.0 | 6 | 6 / 0 | 0 |
 | [`tantivy/`](tantivy) | 0.27.0 | MIT | 30 | 23 / 7 | 3 |
 | [`tar-core/`](tar-core) | commit 6d27e1366d98 | MIT OR Apache-2.0 | 5 | 4 / 1 | 1 |
 | [`time/`](time) | v0.3.55 | MIT OR Apache-2.0 | 1 | 1 / 0 | 0 |
 | [`uom/`](uom) | v0.38.0 | Apache-2.0 OR MIT | 1 | 1 / 0 | 1 |
 | [`vt100/`](vt100) | v0.18.1 | MIT | 4 | 0 / 4 | 0 |
+| [`weak-table-rs/`](weak-table-rs) | v0.4.0 | MIT | 1 | 1 / 0 | 0 |
 | [`wincode/`](wincode) | wincode@v0.6.3 | Apache-2.0 | 7 | 6 / 1 | 0 |
 | [`wl-clipboard-rs/`](wl-clipboard-rs) | v0.9.5 | MIT OR Apache-2.0 | 1 | 1 / 0 | 0 |
 | [`zlib-rs/`](zlib-rs) | v0.6.10 | Zlib | 9 | 7 / 2 | 0 |
@@ -96,16 +118,16 @@ combined over the catching properties. Builds for the measurement use
 
 ## What the study found
 
-Over all 762 measured injections that triage labels a bug (strict or not,
+Over all 1125 measured injections that triage labels a bug (strict or not,
 across every crate measured so far; the ones here are the strict, confirmed
 subset). A sweep over every crate on crates.io with at least 100k downloads, a
 release since 2025 and at least five property-test entry points is in
 progress; these numbers will move as it completes.
 
-- **Reach dominates.** 677 of 762 (89%) are not caught by any of the crate's
+- **Reach dominates.** 1020 of 1125 (91%) are not caught by any of the crate's
   own properties even at 100000 cases. More cases would not help them.
-- **Counts matter for a minority.** Of the 85 that some property catches,
-  74 are caught reliably (≥ 95% per suite run) at the configured counts and 11
+- **Counts matter for a minority.** Of the 105 that some property catches,
+  92 are caught reliably (≥ 95% per suite run) at the configured counts and 13
   are not. Of these, the six from the first batch, pooled over five seeds,
   the per-run chance at the configured count is 4%, 23%, 27%, 60%, 69% and 73%
   (at 1000 cases per property: 14%, 65%, 70%, 100%, 100% and 99%); the two
@@ -114,7 +136,7 @@ progress; these numbers will move as it completes.
 
   | cases per property | 10 | 100 | 256 | 1000 | 10000 | as configured |
   |---|---|---|---|---|---|---|
-  | chance | 0.84 | 0.92 | 0.95 | 0.98 | 1.00 | 0.94 |
+  | chance | 0.82 | 0.92 | 0.95 | 0.98 | 1.00 | 0.94 |
 
 Caveats: candidates were prioritised by property-test reach, so the share of
 reachable bugs is likely higher here than over a crate's whole fix history;

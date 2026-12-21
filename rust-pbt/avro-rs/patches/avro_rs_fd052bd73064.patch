@@ -1,0 +1,34 @@
+--- a/avro/src/serde/ser_schema/mod.rs
++++ b/avro/src/serde/ser_schema/mod.rs
+@@ -355,10 +355,6 @@ impl<'s, 'w, W: Write, S: Borrow<Schema>> Serializer for SchemaAwareSerializer<'
+ 
+     fn serialize_bytes(mut self, v: &[u8]) -> Result<Self::Ok, Self::Error> {
+         match self.schema {
+-            Schema::Decimal(DecimalSchema {
+-                inner: InnerDecimalSchema::Bytes,
+-                ..
+-            }) if v.is_empty() => Err(self.error("bytes", "Bytes cannot be empty for a Schema::Decimal")),
+             Schema::Bytes | Schema::BigDecimal | Schema::Decimal(DecimalSchema { inner: InnerDecimalSchema::Bytes, ..}) | Schema::Uuid(UuidSchema::Bytes) => {
+                 self.write_bytes_with_len(v)
+             }
+--- a/avro/src/serde/ser_schema/union.rs
++++ b/avro/src/serde/ser_schema/union.rs
+@@ -314,18 +314,6 @@ impl<'s, 'w, W: Write, S: Borrow<Schema>> Serializer for UnionSerializer<'s, 'w,
+                 }
+             }
+         };
+-        if with_len
+-            && v.is_empty()
+-            && matches!(
+-                self.union.get_variant(index)?,
+-                Schema::Decimal(crate::schema::DecimalSchema {
+-                    inner: crate::schema::InnerDecimalSchema::Bytes,
+-                    ..
+-                })
+-            )
+-        {
+-            return Err(self.error("bytes", "Bytes cannot be empty for a Schema::Decimal"));
+-        }
+         let mut bytes_written = zig_i32(index as i32, &mut *self.writer)?;
+         if with_len {
+             bytes_written += self.write_bytes_with_len(v)?;

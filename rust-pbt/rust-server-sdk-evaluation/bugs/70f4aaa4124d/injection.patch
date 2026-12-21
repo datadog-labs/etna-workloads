@@ -1,0 +1,45 @@
+--- a/src/contexts/attribute_reference.rs
++++ b/src/contexts/attribute_reference.rs
+@@ -145,17 +145,6 @@ impl Reference {
+         }
+     }
+ 
+-    /// Constructs a [Reference] from a literal top-level attribute name, escaping it per the
+-    /// backwards-compatibility rules so a name beginning with '/' is not read as pointer syntax.
+-    pub(crate) fn from_literal_name(name: &str) -> Self {
+-        if !name.starts_with('/') {
+-            return Self::new(name);
+-        }
+-        let mut escaped = name.replace('~', "~0").replace('/', "~1");
+-        escaped.insert(0, '/');
+-        Self::new(escaped)
+-    }
+-
+     /// Returns true if the reference is valid.
+     pub fn is_valid(&self) -> bool {
+         !matches!(&self.variant, Variant::Error(_))
+@@ -314,7 +303,12 @@ impl From<AttributeName> for Reference {
+     /// string passed into the Reference constructor, not the original AttributeName. This
+     /// is desirable since data should be "upgraded" into the new format as it is encountered.
+     fn from(name: AttributeName) -> Self {
+-        Reference::from_literal_name(&name.0)
++        if !name.0.starts_with('/') {
++            return Self::new(name.0);
++        }
++        let mut escaped = name.0.replace('~', "~0").replace('/', "~1");
++        escaped.insert(0, '/');
++        Self::new(escaped)
+     }
+ }
+ 
+--- a/src/contexts/context.rs
++++ b/src/contexts/context.rs
+@@ -606,7 +606,7 @@ impl ContextAttributes {
+             self.all_attributes_private || (self.redact_anonymous && context.anonymous);
+ 
+         for key in optional_attribute_names.iter() {
+-            let reference = Reference::from_literal_name(key);
++            let reference = Reference::new(key);
+             if let Some(value) = context.get_value(&reference) {
+                 // If redact_all is true, then there's no complex filtering or
+                 // recursing to be done: all of these values are by definition private, so just add
