@@ -1,0 +1,60 @@
+--- a/src/path.rs
++++ b/src/path.rs
+@@ -374,7 +374,7 @@ impl From<ZipFilePath<NormalizedPath<'_>>> for String {
+ }
+ 
+ #[cfg(feature = "alloc")]
+-impl<'a> ZipFilePath<NormalizedPath<'a>> {
++impl ZipFilePath<NormalizedPath<'_>> {
+     /// Returns the normalized string slice.
+     #[inline]
+     pub fn as_str(&self) -> &str {
+@@ -390,29 +390,6 @@ impl<'a> ZipFilePath<NormalizedPath<'a>> {
+             data: NormalizedPathBuf(self.data.0.into_owned()),
+         }
+     }
+-
+-    /// Strips a single trailing slash, if present, so the path is treated as a
+-    /// file rather than a directory.
+-    ///
+-    /// Normalization collapses any run of trailing separators into a single
+-    /// `/`, so removing one slash is sufficient. The original borrow is
+-    /// preserved when possible.
+-    #[cfg(feature = "std")]
+-    #[inline]
+-    pub(crate) fn trim_trailing_slash(self) -> ZipFilePath<NormalizedPath<'a>> {
+-        let data = match self.data.0 {
+-            Cow::Borrowed(s) => Cow::Borrowed(s.strip_suffix('/').unwrap_or(s)),
+-            Cow::Owned(mut s) => {
+-                if s.ends_with('/') {
+-                    s.pop();
+-                }
+-                Cow::Owned(s)
+-            }
+-        };
+-        ZipFilePath {
+-            data: NormalizedPath(data),
+-        }
+-    }
+ }
+ 
+ #[cfg(feature = "alloc")]
+--- a/src/writer.rs
++++ b/src/writer.rs
+@@ -33,13 +33,12 @@ fn with_resolved_entry_path<T>(
+ ) -> T {
+     match path.0 {
+         EntryPathInner::Conformant(path) => {
+-            // Normalize first, then strip a trailing slash.
+-            let path = ZipFilePath::from_str(&path);
+             let path = if trim_trailing_slash {
+-                path.trim_trailing_slash()
++                path.trim_end_matches('/')
+             } else {
+-                path
++                &path
+             };
++            let path = ZipFilePath::from_str(path);
+             let path = path.as_str();
+             write(path.as_bytes(), str_needs_utf8(path))
+         }

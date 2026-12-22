@@ -1,0 +1,69 @@
+--- a/src/store/fs.rs
++++ b/src/store/fs.rs
+@@ -472,7 +472,13 @@ impl Actor {
+             }
+             Command::WaitIdle(cmd) => {
+                 trace!("{cmd:?}");
+-                self.idle_waiters.push(cmd.tx);
++                if self.tasks.is_empty() {
++                    // we are currently idle
++                    cmd.tx.send(()).await.ok();
++                } else {
++                    // wait for idle state
++                    self.idle_waiters.push(cmd.tx);
++                }
+             }
+             Command::Shutdown(cmd) => {
+                 trace!("{cmd:?}");
+@@ -631,29 +637,22 @@ impl Actor {
+                         self.spawn(task);
+                     }
+                 }
+-                Some(cmd) = self.fs_cmd_rx.recv() => {
+-                    self.handle_fs_command(cmd).await;
+-                }
+                 cmd = self.cmd_rx.recv() => {
+                     let Some(cmd) = cmd else {
+                         break;
+                     };
+                     self.handle_command(cmd).await;
+                 }
++                Some(cmd) = self.fs_cmd_rx.recv() => {
++                    self.handle_fs_command(cmd).await;
++                }
+                 Some(res) = self.tasks.join_next(), if !self.tasks.is_empty() => {
+                     Self::log_task_result(res);
+-                }
+-            }
+-            // Check after joining: a task may have queued work since select!
+-            // polled the receivers. With no tasks left, no follow-ups can arrive.
+-            // Queued API requests are new work and do not prevent idle.
+-            if !self.idle_waiters.is_empty()
+-                && self.tasks.is_empty()
+-                && self.fs_cmd_rx.is_empty()
+-                && !self.handles.has_pending()
+-            {
+-                for tx in self.idle_waiters.drain(..) {
+-                    tx.send(()).await.ok();
++                    if self.tasks.is_empty() {
++                        for tx in self.idle_waiters.drain(..) {
++                            tx.send(()).await.ok();
++                        }
++                    }
+                 }
+             }
+         }
+--- a/src/store/fs/util/entity_manager.rs
++++ b/src/store/fs/util/entity_manager.rs
+@@ -427,11 +427,6 @@ mod main_actor {
+             task
+         }
+ 
+-        /// Whether an entity actor has queued a follow-up for the manager.
+-        pub fn has_pending(&self) -> bool {
+-            !self.internal_recv.is_empty()
+-        }
+-
+         /// This function needs to be polled by the owner of the actor state to advance the
+         /// entity manager state machine. If it returns a future, that future must be spawned
+         /// by the caller.

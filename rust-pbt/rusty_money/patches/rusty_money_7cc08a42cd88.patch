@@ -1,0 +1,22 @@
+--- a/src/money.rs
++++ b/src/money.rs
+@@ -592,17 +592,13 @@ impl<'a, T: FormattableCurrency> Money<'a, T> {
+         }
+         let total_minor = self.allocation_minor_units()?;
+         let denominator = i128::from(share_total);
+-        let quotient = total_minor.div_euclid(denominator);
+-        let residual = total_minor.rem_euclid(denominator);
+         let mut allocations_minor = Vec::with_capacity(shares.len());
+         let mut allocated = 0i128;
+         for &share in &shares {
+-            // floor(total * weight / sum), without multiplying the full total
+-            // by the weight. residual < u64::MAX and weight <= u32::MAX.
+             let weight = i128::from(share);
+-            let share_value = quotient
++            let share_value = total_minor
+                 .checked_mul(weight)
+-                .and_then(|base| base.checked_add(residual * weight / denominator))
++                .map(|product| product.div_euclid(denominator))
+                 .ok_or(MoneyError::Overflow)?;
+             allocations_minor.push(share_value);
+             allocated = allocated

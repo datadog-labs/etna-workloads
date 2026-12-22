@@ -1,0 +1,52 @@
+--- a/src/fast_money.rs
++++ b/src/fast_money.rs
+@@ -1,6 +1,7 @@
+ use crate::currency::FormattableCurrency;
+ use crate::{Money, MoneyError};
+ use rust_decimal::Decimal;
++use rust_decimal::prelude::ToPrimitive;
+ use std::cmp::Ordering;
+ use std::fmt;
+ 
+@@ -261,7 +262,17 @@ impl<'a, T: FormattableCurrency> FastMoney<'a, T> {
+     /// Use [`from_money_lossy`](Self::from_money_lossy) if you want to truncate extra precision.
+     /// Trailing fractional zeros do not cause precision loss.
+     pub fn from_money(money: Money<'a, T>) -> Result<Self, MoneyError> {
+-        let minor_units = money.try_to_minor_units()?;
++        let exponent = money.currency().exponent();
++        let scale = Decimal::from(10u64.pow(exponent));
++        let scaled = money.amount() * scale;
++
++        // Check for precision loss: if truncating changes the value, there's extra precision
++        if scaled != scaled.trunc() {
++            return Err(MoneyError::PrecisionLoss);
++        }
++
++        // Convert to i64, checking for overflow
++        let minor_units = scaled.trunc().to_i64().ok_or(MoneyError::Overflow)?;
+ 
+         Ok(FastMoney {
+             minor_units,
+@@ -286,11 +297,17 @@ impl<'a, T: FormattableCurrency> FastMoney<'a, T> {
+     /// assert_eq!(fast.minor_units(), 1000);  // Truncated to 1000 cents ($10.00)
+     /// ```
+     pub fn from_money_lossy(money: Money<'a, T>) -> Result<Self, MoneyError> {
+-        let truncated = money.amount().round_dp_with_strategy(
+-            money.currency().exponent(),
+-            rust_decimal::RoundingStrategy::ToZero,
+-        );
+-        Self::from_money(Money::from_decimal(truncated, money.currency()))
++        let exponent = money.currency().exponent();
++        let scale = Decimal::from(10u64.pow(exponent));
++        let scaled = (money.amount() * scale).trunc();
++
++        // Convert to i64, checking for overflow
++        let minor_units = scaled.to_i64().ok_or(MoneyError::Overflow)?;
++
++        Ok(FastMoney {
++            minor_units,
++            currency: money.currency(),
++        })
+     }
+ }
+ 

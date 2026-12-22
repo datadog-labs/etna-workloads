@@ -1,0 +1,281 @@
+--- a/quic/s2n-quic-core/src/packet/number/map.rs
++++ b/quic/s2n-quic-core/src/packet/number/map.rs
+@@ -97,7 +97,6 @@ impl<V> Map<V> {
+             self.end = packet_number;
+             self.values[0] = Some(value);
+             self.index = 0;
+-            self.invariants();
+             return;
+         }
+ 
+@@ -124,7 +123,6 @@ impl<V> Map<V> {
+ 
+         self.values[index] = Some(value);
+         self.end = packet_number;
+-        self.invariants();
+     }
+ 
+     /// Inserts the given `value` into the map or updates the existing entry
+@@ -139,7 +137,6 @@ impl<V> Map<V> {
+             self.end = packet_number;
+             self.values[0] = Some(value);
+             self.index = 0;
+-            self.invariants();
+             return;
+         }
+ 
+@@ -172,7 +169,6 @@ impl<V> Map<V> {
+         }
+ 
+         self.end = self.end.max(packet_number);
+-        self.invariants();
+     }
+ 
+     /// Returns a reference to the `V` associated with the given `packet_number`
+@@ -194,8 +190,7 @@ impl<V> Map<V> {
+             //              [_, _, _, 3]
+             // remove(3) => [_, _, _, _]
+             (true, true) => {
+-                // We've consumed the entry above so no need to iterate over the values
+-                self.logical_clear();
++                self.clear();
+             }
+             // the packet was removed from the front
+             //              [0, 1, _, 3, 4]
+@@ -221,7 +216,6 @@ impl<V> Map<V> {
+             }
+         }
+ 
+-        self.invariants();
+         Some(info)
+     }
+ 
+@@ -243,12 +237,6 @@ impl<V> Map<V> {
+         Iter::new(self)
+     }
+ 
+-    /// Gets an iterator over the sent packet entries, sorted by PacketNumber
+-    #[inline]
+-    pub fn iter_mut(&mut self) -> IterMut<'_, V> {
+-        IterMut::new(self)
+-    }
+-
+     /// Returns true if there are no entries
+     #[inline]
+     pub fn is_empty(&self) -> bool {
+@@ -258,69 +246,9 @@ impl<V> Map<V> {
+     /// Clears all of the packet information in the sent
+     #[inline]
+     pub fn clear(&mut self) {
+-        if self.is_empty() {
+-            return;
+-        }
+-
+-        // Clear only the occupied slots by iterating from start to end
+-        for pn in PacketNumberRange::new(self.start, self.end) {
+-            if let Some(index) = self.pn_index(pn) {
+-                self.values[index] = None;
+-            }
+-        }
+-
+-        self.logical_clear();
+-        self.invariants();
+-    }
+-
+-    /// Logically clears the map but doesn't free any of the value entries.
+-    ///
+-    /// Only use this if you can guarantee the memory will eventually be removed by
+-    /// other means, e.g. lazily by a consuming iterator.
+-    fn logical_clear(&mut self) {
+-        // Set the index to the sentinel value to mark the map as empty
+         self.index = self.values.len();
+     }
+ 
+-    #[cfg(not(test))]
+-    #[inline(always)]
+-    fn invariants(&self) {}
+-
+-    #[cfg(test)]
+-    fn invariants(&self) {
+-        // INVARIANT: if is_empty() returns true, all value slots must be None
+-        if self.is_empty() {
+-            for (idx, slot) in self.values.iter().enumerate() {
+-                assert!(
+-                    slot.is_none(),
+-                    "map is_empty() but slot {} has a value; index={}, len={}",
+-                    idx,
+-                    self.index,
+-                    self.values.len()
+-                );
+-            }
+-        }
+-
+-        // INVARIANT: index must be within bounds or equal to len (empty marker)
+-        assert!(
+-            self.index <= self.values.len(),
+-            "index out of bounds: index={}, len={}",
+-            self.index,
+-            self.values.len()
+-        );
+-
+-        // INVARIANT: if not empty, the slot at index must be Some
+-        if !self.is_empty() {
+-            assert!(
+-                self.values[self.index].is_some(),
+-                "map not empty but index slot is None; index={}, start={:?}, end={:?}",
+-                self.index,
+-                self.start,
+-                self.end
+-            );
+-        }
+-    }
+-
+     #[inline]
+     fn pn_index(&self, packet_number: PacketNumber) -> Option<usize> {
+         // the map is empty so there are no valid entries
+@@ -410,80 +338,70 @@ impl<V> Map<V> {
+     }
+ }
+ 
+-macro_rules! impl_iter {
+-    ($name:ident, [$($lt:tt)*], $split:ident) => {
+-        /// An iterator over all of the contained packet numbers
+-        ///
+-        /// This iterator is optimized to reduce the amount of bounds checks being performed
+-        #[derive(Debug)]
+-        pub struct $name<'a, V> {
+-            iter: core::iter::Chain<core::slice::$name<'a, Option<V>>, core::slice::$name<'a, Option<V>>>,
+-            packet_number: Option<PacketNumber>,
+-            remaining: usize,
+-        }
++/// An iterator over all of the contained packet numbers
++///
++/// This iterator is optimized to reduce the amount of bounds checks being performed
++#[derive(Debug)]
++pub struct Iter<'a, V> {
++    packets: &'a Map<V>,
++    packet_number: Option<PacketNumber>,
++    index: usize,
++    remaining: usize,
++}
+ 
+-        impl<'a, V> $name<'a, V> {
+-            #[inline]
+-            fn new(packets: $($lt)* Map<V>) -> Self {
+-                let start = packets.start;
+-                let end = packets.end;
+-                let index = packets.index;
+-                let capacity = packets.values.len();
+-                let is_empty = packets.is_empty();
+-
+-                // Split the ring buffer at the index. The slice after the index (head)
+-                // contains the start of the logical range, and the slice before (tail)
+-                // contains the end, due to the ring wrapping.
+-                let (tail, head) = packets.values.$split(index);
+-                let iter = head.into_iter().chain(tail);
+-
+-                let mut iter = Self {
+-                    iter,
+-                    packet_number: Some(start),
+-                    // start with an empty iterator
+-                    remaining: 0,
+-                };
++impl<'a, V> Iter<'a, V> {
++    #[inline]
++    fn new(packets: &'a Map<V>) -> Self {
++        let start = packets.start;
++        let end = packets.end;
++        let index = packets.index;
+ 
+-                // if the map is logically empty, return early
+-                if is_empty {
+-                    return iter;
+-                }
++        let mut iter = Self {
++            packets,
++            packet_number: Some(start),
++            index,
++            // start with an empty iterator
++            remaining: 0,
++        };
+ 
+-                // set the number of remaining entries based on the bounded range
+-                iter.remaining = (end.as_u64() - start.as_u64()) as usize;
+-                // we always have at least 1 items since the range is inclusive
+-                iter.remaining += 1;
++        // make sure we have at least one packet
++        if iter.packets.is_empty() {
++            return iter;
++        }
+ 
+-                debug_assert!(iter.remaining <= capacity);
++        // set the number of remaining entries based on the bounded range
++        iter.remaining = (end.as_u64() - start.as_u64()) as usize;
++        // we always have at least 1 items since the range is inclusive
++        iter.remaining += 1;
+ 
+-                iter
+-            }
+-        }
++        debug_assert!(iter.remaining <= iter.packets.values.len());
++
++        iter
++    }
++}
+ 
+-        impl<'a, V> Iterator for $name<'a, V> {
+-            type Item = (PacketNumber, $($lt)* V);
++impl<'a, V> Iterator for Iter<'a, V> {
++    type Item = (PacketNumber, &'a V);
+ 
+-            #[inline]
+-            fn next(&mut self) -> Option<Self::Item> {
+-                while self.remaining > 0 {
+-                    self.remaining -= 1;
++    #[inline]
++    fn next(&mut self) -> Option<Self::Item> {
++        while self.remaining > 0 {
++            self.remaining -= 1;
+ 
+-                    let packet_number = self.packet_number?;
+-                    self.packet_number = packet_number.next();
++            let packet_number = self.packet_number?;
++            self.packet_number = packet_number.next();
+ 
+-                    if let Some(Some(info)) = self.iter.next() {
+-                        return Some((packet_number, info));
+-                    }
+-                }
++            let index = self.index;
++            self.index = (index + 1) % self.packets.values.len();
+ 
+-                None
++            if let Some(info) = self.packets.values[index].as_ref() {
++                return Some((packet_number, info));
+             }
+         }
+-    };
+-}
+ 
+-impl_iter!(Iter, [&'a], split_at);
+-impl_iter!(IterMut, [&'a mut], split_at_mut);
++        None
++    }
++}
+ 
+ /// An iterator which removes a set of packet numbers in a range
+ ///
+@@ -528,9 +446,10 @@ impl<'a, V> RemoveIter<'a, V> {
+             (Less, Equal) | (Less, Greater) | (Equal, Greater) | (Equal, Equal) => {
+                 // deleting all entries
+ 
+-                // Mark all of the packets as cleared but let the iterator be consumed/dropped
+-                // to actually clear out all of the entries.
+-                iter.packets.logical_clear();
++                // clear the sent packets
++                //
++                // NOTE: this doesn't actually delete anything in the buffer
++                iter.packets.clear();
+ 
+                 // no need to update index as it's already set to the lower bound
+             }

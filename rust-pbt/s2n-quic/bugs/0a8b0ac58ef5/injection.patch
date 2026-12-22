@@ -1,0 +1,97 @@
+--- a/quic/s2n-quic-core/src/frame/mtu_probing_complete.rs
++++ b/quic/s2n-quic-core/src/frame/mtu_probing_complete.rs
+@@ -4,16 +4,16 @@
+ use crate::{event, frame::ExtensionTag, varint::VarInt};
+ use s2n_codec::{Encoder, EncoderValue};
+ 
+-const TAG: VarInt = VarInt::from_u32(0xdc0002);
++const TAG: VarInt = VarInt::from_u32(0xdc0001);
+ 
+ macro_rules! mtu_probing_complete_tag {
+     () => {
+-        0xdc0002u64
++        0xdc0001u64
+     };
+ }
+ 
+ //# MTU_PROBING_COMPLETE Frame {
+-//#   Type (i) = 0xdc0002,
++//#   Type (i) = 0xdc0001,
+ //#   Mtu [16],
+ //# }
+ 
+@@ -76,7 +76,9 @@ impl EncoderValue for MtuProbingComplete {
+ impl event::IntoEvent<event::builder::Frame> for &MtuProbingComplete {
+     #[inline]
+     fn into_event(self) -> event::builder::Frame {
+-        event::builder::Frame::MtuProbingComplete { mtu: self.mtu }
++        event::builder::Frame::MtuProbingComplete {
++            mtu: self.mtu,
++        }
+     }
+ }
+ 
+--- a/quic/s2n-quic-core/src/transport/parameters/mod.rs
++++ b/quic/s2n-quic-core/src/transport/parameters/mod.rs
+@@ -1223,22 +1223,26 @@ impl<'a> IntoEvent<&'a [u32]> for &'a DcSupportedVersions {
+ /// This is a DC-specific transport parameter
+ #[derive(Clone, Copy, Debug, PartialEq, Default)]
+ pub enum MtuProbingCompleteSupport {
+-    Enabled,
+     #[default]
++    Enabled,
+     Disabled,
+ }
+ 
++impl MtuProbingCompleteSupport {
++    pub const RECOMMENDED: Self = Self::Enabled;
++}
++
+ impl TransportParameter for MtuProbingCompleteSupport {
+     type CodecValue = ();
+ 
+-    const ID: TransportParameterId = TransportParameterId::from_u32(0xdc0002);
++    const ID: TransportParameterId = TransportParameterId::from_u32(0xdc0001);
+ 
+     fn from_codec_value(_value: ()) -> Self {
+-        MtuProbingCompleteSupport::Enabled
++        MtuProbingCompleteSupport::Disabled
+     }
+ 
+     fn try_into_codec_value(&self) -> Option<&()> {
+-        if let MtuProbingCompleteSupport::Enabled = self {
++        if let MtuProbingCompleteSupport::Disabled = self {
+             Some(&())
+         } else {
+             None
+--- a/quic/s2n-quic-transport/src/endpoint/initial.rs
++++ b/quic/s2n-quic-transport/src/endpoint/initial.rs
+@@ -17,16 +17,12 @@ use s2n_codec::DecoderBufferMut;
+ use s2n_quic_core::{
+     crypto::{tls, tls::Endpoint as TLSEndpoint, CryptoSuite, InitialKey},
+     datagram::{Endpoint, PreConnectionInfo},
+-    dc::Endpoint as _,
+     event::{self, supervisor, ConnectionPublisher, EndpointPublisher, IntoEvent, Subscriber as _},
+     inet::{datagram, DatagramInfo},
+     packet::initial::ProtectedInitial,
+     path::Handle as _,
+     stateless_reset::token::Generator as _,
+-    transport::{
+-        self,
+-        parameters::{MtuProbingCompleteSupport, ServerTransportParameters},
+-    },
++    transport::{self, parameters::ServerTransportParameters},
+ };
+ 
+ impl<Config: endpoint::Config> endpoint::Endpoint<Config> {
+@@ -211,10 +207,6 @@ impl<Config: endpoint::Config> endpoint::Endpoint<Config> {
+             .try_into()
+             .expect("Failed to convert max_datagram_frame_size");
+ 
+-        if endpoint_context.dc.mtu_probing_complete_support() {
+-            transport_parameters.mtu_probing_complete_support = MtuProbingCompleteSupport::Enabled;
+-        }
+-
+         let local_address = header.path.local_address();
+         let connection_info = tls::ConnectionInfo::new(local_address, remote_address);
+ 

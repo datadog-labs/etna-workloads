@@ -1,0 +1,112 @@
+--- a/quic/s2n-quic-crypto/src/aead/fips.rs
++++ b/quic/s2n-quic-crypto/src/aead/fips.rs
+@@ -17,9 +17,6 @@ use s2n_quic_core::crypto::{packet_protection::Error, scatter};
+ pub struct FipsKey {
+     opener: TlsRecordOpeningKey,
+     sealer: TlsRecordSealingKey,
+-    /// Set once priming is done, see [`Self::prime`]. For packet number 0 there is nothing to
+-    /// prime, and the first real seal fixes the nonce mask.
+-    primed: bool,
+ }
+ 
+ impl FipsKey {
+@@ -29,47 +26,7 @@ impl FipsKey {
+             .expect("key size verified");
+         let sealer = TlsRecordSealingKey::new(algorithm, TlsProtocolId::TLS13, key_bytes)
+             .expect("key size verified");
+-        Ok(FipsKey {
+-            opener,
+-            sealer,
+-            primed: false,
+-        })
+-    }
+-
+-    /// Makes the first seal at a non-zero `packet_number` safe. Does nothing after the first call.
+-    ///
+-    /// AWS-LC's TLS 1.3 AES-GCM requires the first nonce it seals to be for sequence number 0.
+-    /// It learns its nonce mask from that nonce, then requires `low64(nonce) ^ mask` to strictly
+-    /// increase. QUIC packet numbers do not restart after a key update or Retry, so a key whose
+-    /// first packet number `P0` is not 0 would be checked as `packet_number ^ P0`, and valid
+-    /// packets would be rejected.
+-    ///
+-    /// So when `P0 != 0`, seal one empty payload with the packet number 0 nonce (`nonce_zero`,
+-    /// equal to the IV) and discard it. The mask becomes the IV, and AWS-LC checks the real
+-    /// packet number. Packet number 0 is never used for a real packet under this key.
+-    #[inline]
+-    pub fn prime(
+-        &mut self,
+-        packet_number: u64,
+-        nonce_zero: impl FnOnce() -> [u8; NONCE_LEN],
+-    ) -> Result {
+-        if self.primed {
+-            return Ok(());
+-        }
+-
+-        // when the first packet number is 0, the first real seal fixes the mask to low64(iv)
+-        if packet_number != 0 {
+-            let nonce = Nonce::assume_unique_for_key(nonce_zero());
+-            // the ciphertext and tag are discarded; only the sealer's nonce state matters
+-            let _tag = self
+-                .sealer
+-                .seal_in_place_separate_tag(nonce, Aad::empty(), &mut [])
+-                .map_err(|_| Error::INTERNAL_ERROR)?;
+-        }
+-
+-        self.primed = true;
+-
+-        Ok(())
++        Ok(FipsKey { opener, sealer })
+     }
+ }
+ 
+--- a/quic/s2n-quic-crypto/src/cipher_suite.rs
++++ b/quic/s2n-quic-crypto/src/cipher_suite.rs
+@@ -152,9 +152,6 @@ macro_rules! impl_cipher_suite {
+                     header: &[u8],
+                     payload: &mut scatter::Buffer,
+                 ) -> Result<(), packet_protection::Error> {
+-                    #[cfg(feature = "fips")]
+-                    self.key.prime(packet_number, || self.iv.nonce(0))?;
+-
+                     let nonce = self.iv.nonce(packet_number);
+                     self.key.encrypt(&nonce, header, payload)?;
+                     Ok(())
+--- a/quic/s2n-quic-crypto/src/cipher_suite/ring.rs
++++ b/quic/s2n-quic-crypto/src/cipher_suite/ring.rs
+@@ -32,18 +32,6 @@ macro_rules! key {
+ 
+                     Self { key }
+                 }
+-
+-                /// Prepares the key before the first seal at `packet_number`, see
+-                /// [`crate::aead::fips::FipsKey::prime`].
+-                #[cfg(feature = "fips")]
+-                #[inline]
+-                pub fn prime(
+-                    &mut self,
+-                    packet_number: u64,
+-                    nonce_zero: impl FnOnce() -> [u8; NONCE_LEN],
+-                ) -> crate::aead::Result {
+-                    self.key.prime(packet_number, nonce_zero)
+-                }
+             }
+ 
+             key_impl!($name, $ring_cipher, $key_size, $tag_len);
+@@ -70,17 +58,6 @@ macro_rules! key_no_fips_support {
+                     let key = aead::LessSafeKey::new(unbound_key);
+                     Self { key }
+                 }
+-
+-                /// No-op: this key has no TLS record nonce state.
+-                #[cfg(feature = "fips")]
+-                #[inline]
+-                pub fn prime(
+-                    &mut self,
+-                    _packet_number: u64,
+-                    _nonce_zero: impl FnOnce() -> [u8; NONCE_LEN],
+-                ) -> crate::aead::Result {
+-                    Ok(())
+-                }
+             }
+ 
+             key_impl!($name, $ring_cipher, $key_size, $tag_len);
