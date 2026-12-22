@@ -1,0 +1,136 @@
+--- a/quic/s2n-quic-core/src/datagram/default.rs
++++ b/quic/s2n-quic-core/src/datagram/default.rs
+@@ -15,9 +15,6 @@ use core::{
+     task::{Context, Poll, Waker},
+ };
+ 
+-/// The queue capacity used for a send or receive queue that was not configured.
+-pub const DEFAULT_QUEUE_CAPACITY: usize = 200;
+-
+ /// Handles configuring unreliable datagram support.
+ ///
+ /// The datagram endpoint allows users to configure their unreliable datagram
+@@ -26,21 +23,12 @@ pub const DEFAULT_QUEUE_CAPACITY: usize = 200;
+ /// and Receiver behavior can be swapped out by implementing the respective [`Sender`](s2n-quic-core::datagram::traits::Sender) and
+ /// [`Receiver`](s2n-quic-core::datagram::traits::Receiver) traits.
+ ///
+-#[derive(Debug)]
++#[derive(Debug, Default)]
+ pub struct Endpoint {
+     send_queue_capacity: usize,
+     recv_queue_capacity: usize,
+ }
+ 
+-impl Default for Endpoint {
+-    fn default() -> Self {
+-        Self {
+-            send_queue_capacity: DEFAULT_QUEUE_CAPACITY,
+-            recv_queue_capacity: DEFAULT_QUEUE_CAPACITY,
+-        }
+-    }
+-}
+-
+ impl Endpoint {
+     /// Creates a builder for the default datagram endpoint
+     pub fn builder() -> EndpointBuilder {
+@@ -49,21 +37,12 @@ impl Endpoint {
+ }
+ 
+ /// A builder for the default datagram endpoint
+-#[derive(Debug)]
++#[derive(Debug, Default)]
+ pub struct EndpointBuilder {
+     send_queue_capacity: usize,
+     recv_queue_capacity: usize,
+ }
+ 
+-impl Default for EndpointBuilder {
+-    fn default() -> Self {
+-        Self {
+-            send_queue_capacity: DEFAULT_QUEUE_CAPACITY,
+-            recv_queue_capacity: DEFAULT_QUEUE_CAPACITY,
+-        }
+-    }
+-}
+-
+ #[non_exhaustive]
+ #[derive(Debug)]
+ pub enum BuilderError {
+@@ -84,9 +63,6 @@ impl fmt::Display for BuilderError {
+ 
+ /// Builder for the datagram endpoint
+ impl EndpointBuilder {
+-    /// Sets how many datagrams the send queue holds.
+-    ///
+-    /// Defaults to [`DEFAULT_QUEUE_CAPACITY`] when not set. Zero is rejected.
+     pub fn with_send_capacity(mut self, capacity: usize) -> Result<Self, BuilderError> {
+         if capacity == 0 {
+             return Err(BuilderError::ZeroCapacity);
+@@ -95,13 +71,6 @@ impl EndpointBuilder {
+         Ok(self)
+     }
+ 
+-    /// Sets how many datagrams the receive queue holds.
+-    ///
+-    /// Datagrams from the peer accumulate here until the application reads them, and the
+-    /// oldest is dropped once the queue is full, so this is the bound on how much the peer
+-    /// can make the connection hold.
+-    ///
+-    /// Defaults to [`DEFAULT_QUEUE_CAPACITY`] when not set. Zero is rejected.
+     pub fn with_recv_capacity(mut self, capacity: usize) -> Result<Self, BuilderError> {
+         if capacity == 0 {
+             return Err(BuilderError::ZeroCapacity);
+@@ -196,7 +165,7 @@ impl super::Receiver for Receiver {
+         }
+         // The oldest datagram on the queue is popped off if the queue is full.
+         // Configure this behavior by implementing a custom Receiver for datagrams.
+-        if self.queue.len() >= self.capacity {
++        if self.queue.len() == self.capacity {
+             self.queue.pop_front();
+         }
+ 
+@@ -230,7 +199,7 @@ struct ReceiverBuilder {
+ impl Default for ReceiverBuilder {
+     fn default() -> Self {
+         Self {
+-            queue_capacity: DEFAULT_QUEUE_CAPACITY,
++            queue_capacity: 200,
+             max_datagram_frame_size: MaxDatagramFrameSize::RECOMMENDED,
+         }
+     }
+@@ -358,7 +327,7 @@ impl Sender {
+             return Poll::Ready(Err(DatagramError::ConnectionError { error: err }));
+         }
+ 
+-        if self.queue.len() >= self.capacity {
++        if self.queue.len() == self.capacity {
+             self.waker = Some(cx.waker().clone());
+             return Poll::Pending;
+         }
+@@ -395,7 +364,7 @@ impl Sender {
+ 
+         // Pop oldest datagram off the queue if it is at capacity
+         let mut oldest = None;
+-        if self.queue.len() >= self.capacity {
++        if self.queue.len() == self.capacity {
+             oldest = self.queue.pop_front();
+         }
+ 
+@@ -426,7 +395,7 @@ impl Sender {
+             return Err(DatagramError::ConnectionError { error: err });
+         }
+ 
+-        if self.queue.len() >= self.capacity {
++        if self.queue.len() == self.capacity {
+             return Err(DatagramError::QueueAtCapacity);
+         }
+ 
+@@ -567,7 +536,7 @@ struct SenderBuilder {
+ impl Default for SenderBuilder {
+     fn default() -> Self {
+         Self {
+-            queue_capacity: DEFAULT_QUEUE_CAPACITY,
++            queue_capacity: 200,
+             max_datagram_payload: 0,
+         }
+     }

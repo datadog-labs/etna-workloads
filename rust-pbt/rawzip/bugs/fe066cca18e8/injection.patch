@@ -1,0 +1,98 @@
+--- a/src/locator/reader.rs
++++ b/src/locator/reader.rs
+@@ -399,15 +399,6 @@ where
+             x => x,
+         }
+     }
+-
+-    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+-        // Set the mark before the read, because a read that fails can
+-        // overwrite part of the buffer.
+-        if !buf.is_empty() {
+-            *self.marked.borrow_mut() = true;
+-        }
+-        self.inner.read_exact_at(buf, offset)
+-    }
+ }
+ 
+ impl<T> std::io::Seek for Marker<T>
+--- a/src/reader_at.rs
++++ b/src/reader_at.rs
+@@ -186,17 +186,6 @@ where
+         lock.seek(std::io::SeekFrom::Start(original_position))?;
+         result
+     }
+-
+-    /// Lock the mutex one time for the full read. The default loop locks and
+-    /// seeks again for each short read.
+-    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+-        let mut lock = self.0.lock().unwrap();
+-        let original_position = lock.stream_position()?;
+-        lock.seek(std::io::SeekFrom::Start(offset))?;
+-        let result = lock.read_exact(buf);
+-        lock.seek(std::io::SeekFrom::Start(original_position))?;
+-        result
+-    }
+ }
+ 
+ impl<R> std::io::Read for MutexReader<R>
+@@ -222,11 +211,6 @@ impl<T: ReaderAt + ?Sized> ReaderAt for &'_ T {
+     fn read_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+         (*self).read_at(buf, offset)
+     }
+-
+-    #[inline]
+-    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+-        (*self).read_exact_at(buf, offset)
+-    }
+ }
+ 
+ impl<T: ReaderAt + ?Sized> ReaderAt for &'_ mut T {
+@@ -234,11 +218,6 @@ impl<T: ReaderAt + ?Sized> ReaderAt for &'_ mut T {
+     fn read_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+         (**self).read_at(buf, offset)
+     }
+-
+-    #[inline]
+-    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+-        (**self).read_exact_at(buf, offset)
+-    }
+ }
+ 
+ impl ReaderAt for [u8] {
+@@ -284,11 +263,6 @@ impl<T: ReaderAt + ?Sized> ReaderAt for Arc<T> {
+     fn read_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+         (**self).read_at(buf, offset)
+     }
+-
+-    #[inline]
+-    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+-        (**self).read_exact_at(buf, offset)
+-    }
+ }
+ 
+ impl<T: ReaderAt + ?Sized> ReaderAt for Rc<T> {
+@@ -296,11 +270,6 @@ impl<T: ReaderAt + ?Sized> ReaderAt for Rc<T> {
+     fn read_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+         (**self).read_at(buf, offset)
+     }
+-
+-    #[inline]
+-    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+-        (**self).read_exact_at(buf, offset)
+-    }
+ }
+ 
+ impl<T: ReaderAt + ?Sized> ReaderAt for Box<T> {
+@@ -308,11 +277,6 @@ impl<T: ReaderAt + ?Sized> ReaderAt for Box<T> {
+     fn read_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
+         (**self).read_at(buf, offset)
+     }
+-
+-    #[inline]
+-    fn read_exact_at(&self, buf: &mut [u8], offset: u64) -> std::io::Result<()> {
+-        (**self).read_exact_at(buf, offset)
+-    }
+ }
+ 
+ /// A reader that reads a specific range of data from a [`ReaderAt`] source.

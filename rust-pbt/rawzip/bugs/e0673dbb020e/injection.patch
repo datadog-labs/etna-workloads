@@ -1,0 +1,70 @@
+--- a/src/locator.rs
++++ b/src/locator.rs
+@@ -159,6 +159,7 @@ impl ZipLocator {
+             });
+ 
+         let Some((zip64_offset, zip64_record)) = candidate else {
++            Zip64EndOfCentralDirectoryRecord::parse(declared_record)?;
+             return EndOfCentralDirectory::create(EndOfCentralDirectoryRecord::from_parts(
+                 location as u64,
+                 &eocd,
+@@ -485,29 +486,9 @@ fn parse_zip64_candidate(
+     classic: &EndOfCentralDirectoryRecordFixed,
+     locator_offset: u64,
+ ) -> Option<Zip64EndOfCentralDirectoryRecord> {
+-    const ZIP64_SIZE_PREFIX: u64 = 12;
+-    const ZIP64_MIN_SIZE: u64 = Zip64EndOfCentralDirectoryRecord::SIZE as u64 - ZIP64_SIZE_PREFIX;
+-
++    let _ = (record_offset, classic, locator_offset);
+     let zip64 = Zip64EndOfCentralDirectoryRecord::parse(data).ok()?;
+-
+-    if zip64.size < ZIP64_MIN_SIZE {
+-        return None;
+-    }
+-
+-    let record_end = record_offset
+-        .checked_add(ZIP64_SIZE_PREFIX)?
+-        .checked_add(zip64.size)?;
+-
+-    let consistent = record_end == locator_offset
+-        && (classic.num_entries == u16::MAX || u64::from(classic.num_entries) == zip64.num_entries)
+-        && (classic.total_entries == u16::MAX
+-            || u64::from(classic.total_entries) == zip64.total_entries)
+-        && (classic.central_dir_size == u32::MAX
+-            || u64::from(classic.central_dir_size) == zip64.central_dir_size)
+-        && (classic.central_dir_offset == u32::MAX
+-            || u64::from(classic.central_dir_offset) == zip64.central_dir_offset);
+-
+-    consistent.then_some(zip64)
++    Some(zip64)
+ }
+ 
+ /// Where the zip64 record sits when data was prepended without updating
+--- a/src/locator/reader.rs
++++ b/src/locator/reader.rs
+@@ -279,15 +279,6 @@ impl ZipLocator {
+ 
+             match read {
+                 Ok(read) => (0, read),
+-                // If a false positive ZIP64 points outside the available data,
+-                // treat it as a false-positive locator and use the classic
+-                // EOCD. Propagate other I/O failures.
+-                Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
+-                    return finish_classic_eocd(
+-                        reader,
+-                        EndOfCentralDirectoryRecord::from_parts(eocd_offset, &eocd),
+-                    );
+-                }
+                 Err(e) => return Err((reader.inner, Error::io(e))),
+             }
+         } else {
+@@ -307,6 +298,9 @@ impl ZipLocator {
+                     let Some(offset) =
+                         super::shifted_zip64_offset(&zip64_locator, locator_offset, zip64_eocd)
+                     else {
++                        if let Err(e) = Zip64EndOfCentralDirectoryRecord::parse(zip64_eocd) {
++                            return Err((reader.inner, e));
++                        }
+                         return finish_classic_eocd(
+                             reader,
+                             EndOfCentralDirectoryRecord::from_parts(eocd_offset, &eocd),

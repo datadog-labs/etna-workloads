@@ -1,0 +1,80 @@
+--- a/src/protocol/range_spec.rs
++++ b/src/protocol/range_spec.rs
+@@ -368,32 +368,10 @@ impl<'a> Iterator for NonEmptyRequestRangeSpecIter<'a> {
+ ///
+ /// This is a SmallVec so we can avoid allocations for the very common case of a single
+ /// chunk range.
+-///
+-/// Deserialization rejects specs the encoder would not produce: boundaries must be
+-/// strictly increasing and fit in a `u64`, so every width after the first must be
+-/// non-zero.
+ #[derive(Deserialize, Serialize, PartialEq, Eq, Clone, Hash)]
+-#[serde(try_from = "SmallVec<[u64; 2]>")]
+ #[repr(transparent)]
+ pub struct RangeSpec(SmallVec<[u64; 2]>);
+ 
+-impl TryFrom<SmallVec<[u64; 2]>> for RangeSpec {
+-    type Error = &'static str;
+-
+-    fn try_from(widths: SmallVec<[u64; 2]>) -> Result<Self, Self::Error> {
+-        let mut current = 0u64;
+-        for (i, &width) in widths.iter().enumerate() {
+-            if i > 0 && width == 0 {
+-                return Err("range spec boundaries must be strictly increasing");
+-            }
+-            current = current
+-                .checked_add(width)
+-                .ok_or("range spec boundary overflow")?;
+-        }
+-        Ok(Self(widths))
+-    }
+-}
+-
+ impl RangeSpec {
+     /// Creates a new [`RangeSpec`] from a range set.
+     pub fn new(ranges: impl AsRef<ChunkRangesRef>) -> Self {
+@@ -489,7 +467,6 @@ impl fmt::Debug for RangeSpec {
+     }
+ }
+ 
+-// TODO: on the next ALPN change, encode widths and offset deltas after the first as `value - 1`.
+ mod wire {
+ 
+     use serde::{Deserialize, Serialize};
+@@ -497,36 +474,9 @@ mod wire {
+ 
+     use super::{ChunkRangesSeq, RangeSpec};
+ 
+-    /// Deserialization rejects seqs the encoder would not produce: offsets must be
+-    /// strictly increasing and fit in a `u64`, so every delta after the first must
+-    /// be non-zero, and every spec must differ from the previous one, starting
+-    /// from empty.
+     #[derive(Deserialize, Serialize)]
+-    #[serde(try_from = "SmallVec<[(u64, RangeSpec); 2]>")]
+     pub struct RangeSpecSeq(SmallVec<[(u64, RangeSpec); 2]>);
+ 
+-    impl TryFrom<SmallVec<[(u64, RangeSpec); 2]>> for RangeSpecSeq {
+-        type Error = &'static str;
+-
+-        fn try_from(items: SmallVec<[(u64, RangeSpec); 2]>) -> Result<Self, Self::Error> {
+-            let mut offset = 0u64;
+-            let mut prev = &RangeSpec::EMPTY;
+-            for (i, (delta, spec)) in items.iter().enumerate() {
+-                if i > 0 && *delta == 0 {
+-                    return Err("range spec seq offsets must be strictly increasing");
+-                }
+-                offset = offset
+-                    .checked_add(*delta)
+-                    .ok_or("range spec seq offset overflow")?;
+-                if spec == prev {
+-                    return Err("range spec seq must not repeat a spec");
+-                }
+-                prev = spec;
+-            }
+-            Ok(Self(items))
+-        }
+-    }
+-
+     impl From<RangeSpecSeq> for ChunkRangesSeq {
+         fn from(wire: RangeSpecSeq) -> Self {
+             let mut offset = 0;

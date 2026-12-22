@@ -1,0 +1,28 @@
+--- a/dc/s2n-quic-dc/src/path/secret/map/rehandshake.rs
++++ b/dc/s2n-quic-dc/src/path/secret/map/rehandshake.rs
+@@ -175,11 +175,7 @@ impl RehandshakeState {
+ 
+             if let Some(handle) = request_handshake(&entry) {
+                 let wrapped = self.runtime.spawn(async move {
+-                    if let Err(err) = handle.await {
+-                        if let Ok(panic) = err.try_into_panic() {
+-                            std::panic::resume_unwind(panic);
+-                        }
+-                    }
++                    handle.await.expect("propagate panic");
+                     drop(permit);
+                 });
+                 handles.push(wrapped);
+@@ -190,11 +186,7 @@ impl RehandshakeState {
+ 
+         // Wait for all tasks to complete
+         for handle in handles {
+-            if let Err(err) = self.runtime.block_on(handle) {
+-                if let Ok(panic) = err.try_into_panic() {
+-                    std::panic::resume_unwind(panic);
+-                }
+-            }
++            self.runtime.block_on(handle).expect("propagate panic");
+         }
+ 
+         to_select

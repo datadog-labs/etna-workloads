@@ -1,0 +1,115 @@
+--- a/src/writer.rs
++++ b/src/writer.rs
+@@ -725,7 +725,6 @@ where
+         let flags = if needs_utf8 { FLAG_UTF8_ENCODING } else { 0 };
+ 
+         // Store the path bytes in the central buffer.
+-        let name_start = self.file_names.len();
+         let name_len = path_bytes.len() as u16;
+         self.file_names.extend_from_slice(path_bytes);
+ 
+@@ -733,13 +732,10 @@ where
+ 
+         self.write_local_header(path_bytes, flags, CompressionMethod::STORE, &mut options)?;
+ 
+-        let comment_start = self.file_comments.len();
+         self.file_comments.extend_from_slice(&options.file_comment);
+ 
+         let file_header = FileHeader {
+-            name_start,
+             name_len,
+-            comment_start,
+             file_comment_len,
+             compression_method: CompressionMethod::STORE,
+             local_header_offset,
+@@ -841,7 +837,6 @@ where
+         }
+ 
+         // Store the path bytes in the central buffer.
+-        let name_start = self.file_names.len();
+         let name_len = path_bytes.len() as u16;
+         self.file_names.extend_from_slice(path_bytes);
+ 
+@@ -849,15 +844,12 @@ where
+ 
+         self.write_local_header(path_bytes, flags, options.compression_method, &mut options)?;
+ 
+-        let comment_start = self.file_comments.len();
+         self.file_comments.extend_from_slice(&options.file_comment);
+ 
+         Ok(ZipEntryWriter {
+             inner: self,
+             compressed_bytes: 0,
+-            name_start,
+             name_len,
+-            comment_start,
+             file_comment_len,
+             local_header_offset,
+             compression_method: options.compression_method,
+@@ -885,11 +877,13 @@ where
+             file.finalize_extra_fields()?;
+         }
+ 
++        let mut name_offset = 0;
++        let mut comment_offset = 0;
++
+         // Write central directory entries
+         for file in &self.files {
+-            // Entries that failed or were not finished leave their bytes in
+-            // the buffers, so use the start positions of each entry.
+-            let file_name = &self.file_names[file.name_start..][..file.name_len as usize];
++            let new_name_offset = name_offset + file.name_len as usize;
++            let file_name = &self.file_names[name_offset..new_name_offset];
+ 
+             let is_dir = ZipFilePath::from_bytes(file_name).is_dir();
+             let external_file_attrs = file.unix_permissions.map(|x| x << 16).unwrap_or(0)
+@@ -939,15 +933,17 @@ where
+ 
+             // File name
+             self.writer.write_all(file_name)?;
++            name_offset = new_name_offset;
+ 
+             // Extra fields
+             file.extra_fields
+                 .write_extra_fields(&mut self.writer, Header::CENTRAL)?;
+ 
+             if file.file_comment_len > 0 {
+-                let comment = &self.file_comments[file.comment_start..];
++                let new_comment_offset = comment_offset + file.file_comment_len as usize;
+                 self.writer
+-                    .write_all(&comment[..file.file_comment_len as usize])?;
++                    .write_all(&self.file_comments[comment_offset..new_comment_offset])?;
++                comment_offset = new_comment_offset;
+             }
+         }
+ 
+@@ -1014,9 +1010,7 @@ where
+ pub struct ZipEntryWriter<'a, W> {
+     inner: &'a mut ZipArchiveWriter<W>,
+     compressed_bytes: u64,
+-    name_start: usize,
+     name_len: u16,
+-    comment_start: usize,
+     file_comment_len: u16,
+     local_header_offset: u64,
+     compression_method: CompressionMethod,
+@@ -1100,9 +1094,7 @@ impl<'a, W> ZipEntryWriter<'a, W> {
+         self.inner.writer.write_all(out_data)?;
+ 
+         let file_header = FileHeader {
+-            name_start: self.name_start,
+             name_len: self.name_len,
+-            comment_start: self.comment_start,
+             file_comment_len: self.file_comment_len,
+             compression_method: self.compression_method,
+             local_header_offset: self.local_header_offset,
+@@ -1384,9 +1376,7 @@ impl DataDescriptorOutput {
+ 
+ #[derive(Debug)]
+ struct FileHeader {
+-    name_start: usize,
+     name_len: u16,
+-    comment_start: usize,
+     file_comment_len: u16,
+     compression_method: CompressionMethod,
+     local_header_offset: u64,

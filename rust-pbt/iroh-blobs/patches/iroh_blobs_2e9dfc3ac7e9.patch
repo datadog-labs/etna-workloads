@@ -1,0 +1,39 @@
+--- a/src/api/blobs.rs
++++ b/src/api/blobs.rs
+@@ -305,31 +305,15 @@ impl Blobs {
+                     }
+                 }
+             };
+-            // Moving the sender in means it is dropped when the source fails,
+-            // which makes the store abort the import instead of waiting forever.
+-            let send = async move {
++            let send = async {
+                 tokio::pin!(data);
+                 while let Some(item) = data.next().await {
+-                    let bytes = item.map_err(AddProgressItem::Error)?;
+-                    if sender
+-                        .send(ImportByteStreamUpdate::Bytes(bytes))
+-                        .await
+-                        .is_err()
+-                    {
+-                        // the store side is gone, recv will report why
+-                        return Ok(());
+-                    }
++                    sender.send(ImportByteStreamUpdate::Bytes(item?)).await?;
+                 }
+-                sender.send(ImportByteStreamUpdate::Done).await.ok();
+-                Ok(())
++                sender.send(ImportByteStreamUpdate::Done).await?;
++                n0_error::Ok(())
+             };
+-            // If send succeeds its branch is disabled and we keep receiving.
+-            // On a source error, report it rather than the store's generic
+-            // "byte stream ended unexpectedly".
+-            tokio::select! {
+-                Err(item) = send => co.yield_(item).await,
+-                _ = recv => {}
+-            }
++            let _ = tokio::join!(send, recv);
+         });
+         AddProgress::new(self, stream)
+     }

@@ -1,0 +1,25 @@
+--- a/src/fast_money.rs
++++ b/src/fast_money.rs
+@@ -66,8 +66,6 @@ impl<'a, T: FormattableCurrency> FastMoney<'a, T> {
+     /// Creates a FastMoney from major units (e.g., dollars for USD).
+     ///
+     /// Returns an error if the conversion would overflow.
+-    /// Zero is representable at any exponent. For nonzero amounts, both the scale
+-    /// factor and the final minor-unit amount must fit in `i64`.
+     ///
+     /// # Example
+     ///
+@@ -79,12 +77,7 @@ impl<'a, T: FormattableCurrency> FastMoney<'a, T> {
+     /// ```
+     #[inline]
+     pub fn from_major(amount: i64, currency: &'a T) -> Result<Self, MoneyError> {
+-        if amount == 0 {
+-            return Ok(Self::from_minor(0, currency));
+-        }
+-        let multiplier = 10i64
+-            .checked_pow(currency.exponent())
+-            .ok_or(MoneyError::Overflow)?;
++        let multiplier = 10i64.pow(currency.exponent());
+         let minor_units = amount.checked_mul(multiplier).ok_or(MoneyError::Overflow)?;
+         Ok(FastMoney {
+             minor_units,
