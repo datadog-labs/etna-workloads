@@ -1,0 +1,38 @@
+--- a/crates/encode/src/lib.rs
++++ b/crates/encode/src/lib.rs
+@@ -96,16 +96,10 @@ pub(crate) fn block_looks_incompressible(data: &[u8]) -> bool {
+ }
+ 
+ pub(crate) fn clamp_params_to_src_size(params: &mut strategy::LevelParams, src_len: usize) {
+-    params.hash_log = params
+-        .hash_log
+-        .clamp(strategy::HASH_LOG_MIN, strategy::HASH_LOG_MAX);
+-    params.chain_log = params
+-        .chain_log
+-        .clamp(strategy::HASH_LOG_MIN, strategy::HASH_LOG_MAX);
+     if src_len >= 2 {
+         let src_log = 32 - ((src_len as u32) - 1).leading_zeros();
+-        params.hash_log = params.hash_log.min(src_log).max(strategy::HASH_LOG_MIN);
+-        params.chain_log = params.chain_log.min(src_log).max(strategy::HASH_LOG_MIN);
++        params.hash_log = params.hash_log.min(src_log);
++        params.chain_log = params.chain_log.min(src_log);
+         params.window_log = params.window_log.min(src_log);
+     }
+ }
+--- a/crates/encode/src/strategy.rs
++++ b/crates/encode/src/strategy.rs
+@@ -84,12 +84,10 @@ pub fn level_params(level: i32) -> Option<LevelParams> {
+ /// Level 0 is treated as "library default" and maps to level 1.
+ pub fn level_params_for_size(level: i32, src_len: usize) -> Option<LevelParams> {
+     let mut params = level_params_inner(level)?;
+-    params.hash_log = params.hash_log.clamp(HASH_LOG_MIN, HASH_LOG_MAX);
+-    params.chain_log = params.chain_log.clamp(HASH_LOG_MIN, HASH_LOG_MAX);
+     if (2..usize::MAX).contains(&src_len) {
+         let src_log = 32 - ((src_len as u32) - 1).leading_zeros();
+-        params.hash_log = params.hash_log.min(src_log).max(HASH_LOG_MIN);
+-        params.chain_log = params.chain_log.min(src_log).max(HASH_LOG_MIN);
++        params.hash_log = params.hash_log.min(src_log);
++        params.chain_log = params.chain_log.min(src_log);
+         params.window_log = params.window_log.min(src_log);
+     }
+     Some(params)

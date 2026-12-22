@@ -1,0 +1,94 @@
+--- a/src/builder.rs
++++ b/src/builder.rs
+@@ -502,8 +502,8 @@ pub struct OutputInfo {
+     note_version: NoteVersion,
+     /// When set, `build` fills `enc_ciphertext` with random bytes instead of encrypting the
+     /// note to `recipient`. This is used only for the zero-valued output that a builder with
+-    /// cross-address actions disabled pairs with a real external-scope spend, which is addressed
+-    /// to the spent note's own receiver. A real ciphertext there would trial-decrypt under that
++    /// cross-address actions disabled pairs with a real spend, which is addressed to the
++    /// spent note's own receiver. A real ciphertext there would trial-decrypt under that
+     /// receiver's incoming viewing key in the same action that carries the spend's nullifier,
+     /// letting anyone who holds the ivk -- including a quantum adversary who recovered it from
+     /// the published address -- detect the spend. The note and its commitment are unchanged.
+@@ -537,22 +537,16 @@ impl OutputInfo {
+     /// Constructs the zero-valued output that a builder with cross-address actions
+     /// disabled pairs with a real spend.
+     ///
+-    /// `recipient` is the spent note's own receiver. For external-scope spends, the output's
+-    /// `enc_ciphertext` is randomized rather than encrypted to it (see the
+-    /// `randomized_ciphertext` field). Internal-scope spends do not have the same external-address
+-    /// exposure, so the deterministic ciphertext remains decryptable.
+-    fn fabricated_for_spend(
+-        note_version: NoteVersion,
+-        recipient: Address,
+-        spent_scope: Scope,
+-    ) -> Self {
++    /// `recipient` is the spent note's own receiver, so the output's `enc_ciphertext` is
++    /// randomized rather than encrypted to it (see the `randomized_ciphertext` field).
++    fn fabricated_for_spend(note_version: NoteVersion, recipient: Address) -> Self {
+         Self {
+             ovk: None,
+             recipient,
+             value: NoteValue::ZERO,
+             memo: [0u8; 512],
+             note_version,
+-            randomized_ciphertext: matches!(spent_scope, Scope::External),
++            randomized_ciphertext: true,
+         }
+     }
+ 
+@@ -960,12 +954,11 @@ impl Builder {
+     /// the given note.
+     ///
+     /// In a bundle that disables cross-address transfers, each spend is paired with a
+-    /// fabricated zero-valued output addressed to the spent note's own receiver. For
+-    /// external-scope spends, that output's note ciphertext is randomized rather than encrypted
+-    /// to the receiver, so it is undecryptable: the owning wallet does not see it when scanning,
+-    /// and no holder of the receiver's incoming viewing key -- including a quantum adversary who
+-    /// recovered it from the published address -- can use it to detect the spend. Internal-scope
+-    /// spends do not need this randomization.
++    /// fabricated zero-valued output addressed to the spent note's own receiver. That output's
++    /// note ciphertext is randomized rather than encrypted to the receiver, so it is
++    /// undecryptable: the owning wallet does not see it when scanning, and no holder of the
++    /// receiver's incoming viewing key -- including a quantum adversary who recovered it from
++    /// the published address -- can use it to detect the spend.
+     ///
+     /// [`MerkleHashOrchard`]: crate::tree::MerkleHashOrchard
+     pub fn add_spend(
+@@ -1412,8 +1405,7 @@ fn build_bundle<B, R: Rng>(
+         let mut pairs = Vec::with_capacity(num_actions);
+ 
+         for (spend_idx, spend) in spends.into_iter().enumerate() {
+-            let output =
+-                OutputInfo::fabricated_for_spend(note_version, spend.note.recipient(), spend.scope);
++            let output = OutputInfo::fabricated_for_spend(note_version, spend.note.recipient());
+             pairs.push((Some(spend_idx), None, spend, output));
+         }
+ 
+--- a/src/pczt.rs
++++ b/src/pczt.rs
+@@ -271,9 +271,8 @@ pub struct Output {
+     /// - The Signer can use `recipient` and `rseed` (if present) to verify that
+     ///   `enc_ciphertext` is correctly encrypted (and contains a note plaintext matching
+     ///   the public commitments), and to confirm the value of the memo. This does not apply
+-    ///   to the restricted builder's zero-valued output paired with a real external-scope spend,
+-    ///   whose `enc_ciphertext` is deliberately randomized; its note commitment remains
+-    ///   verifiable.
++    ///   to the restricted builder's zero-valued output paired with a real spend, whose
++    ///   `enc_ciphertext` is deliberately randomized; its note commitment remains verifiable.
+     pub(crate) recipient: Option<Address>,
+ 
+     /// The value of the output.
+@@ -292,9 +291,8 @@ pub struct Output {
+     /// - The Signer can use `recipient` and `rseed` (if present) to verify that
+     ///   `enc_ciphertext` is correctly encrypted (and contains a note plaintext matching
+     ///   the public commitments), and to confirm the value of the memo. This does not apply
+-    ///   to the restricted builder's zero-valued output paired with a real external-scope spend,
+-    ///   whose `enc_ciphertext` is deliberately randomized; its note commitment remains
+-    ///   verifiable.
++    ///   to the restricted builder's zero-valued output paired with a real spend, whose
++    ///   `enc_ciphertext` is deliberately randomized; its note commitment remains verifiable.
+     pub(crate) rseed: Option<RandomSeed>,
+ 
+     /// The `ock` value used to encrypt `out_ciphertext`.
