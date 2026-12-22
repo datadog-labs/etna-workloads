@@ -1,0 +1,37 @@
+--- a/pilota-build/src/parser/thrift/mod.rs
++++ b/pilota-build/src/parser/thrift/mod.rs
+@@ -42,11 +42,7 @@ impl ThriftSourceDatabase {
+ 
+     fn parse(&self, path: PathBuf) -> Arc<thrift_parser::File> {
+         let text = self.file_text(path.clone());
+-        let res = thrift_parser::File::parse(&text);
+-        if res.is_err() {
+-            println!("cargo:warning={}", path.display());
+-        }
+-        let mut ast = res.unwrap().1;
++        let mut ast = thrift_parser::File::parse(&text).unwrap().1;
+         ast.path = Arc::from(path);
+         ast.uuid = generate_short_uuid();
+         let descriptor = thrift_reflection::FileDescriptor::from(&ast);
+--- a/pilota-thrift-parser/src/parser/thrift.rs
++++ b/pilota-thrift-parser/src/parser/thrift.rs
+@@ -50,17 +50,15 @@ impl Parser for File {
+     fn parse(input: &str) -> IResult<&str, File> {
+         let mut t: File = Default::default();
+ 
+-        // support empty file/only comment: skip leading and trailing blank, collect 0
+-        // or more items, and verify EOF
+         let (remain, items) = many_till(
+             map(
+-                tuple((opt(blank), opt(Item::parse), opt(blank))),
++                tuple((opt(blank), Item::parse, opt(blank))),
+                 |(_, item, _)| item,
+             ),
+             eof,
+         )(input)?;
+ 
+-        t.items = items.0.into_iter().flatten().collect::<Vec<_>>();
++        t.items = items.0;
+ 
+         let mut namespaces = t.items.iter().filter_map(|item| {
+             if let Item::Namespace(ns) = item {

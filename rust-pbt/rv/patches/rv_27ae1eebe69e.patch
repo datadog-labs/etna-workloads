@@ -1,0 +1,49 @@
+--- a/src/dist/neg_binom.rs
++++ b/src/dist/neg_binom.rs
+@@ -112,7 +112,6 @@ impl NegBinomial {
+         }
+     }
+ 
+-    /// Get the value of the `r` parameter
+     #[inline]
+     pub fn r(&self) -> f64 {
+         self.r
+@@ -168,7 +167,6 @@ impl NegBinomial {
+         self.r_ln_p = OnceLock::new();
+     }
+ 
+-    /// Get the value of the `p` parameter
+     #[inline]
+     pub fn p(&self) -> f64 {
+         self.p
+@@ -253,16 +251,14 @@ macro_rules! impl_traits {
+ 
+         impl Sampleable<$kind> for NegBinomial {
+             fn draw<R: Rng>(&self, mut rng: &mut R) -> $kind {
+-                let q = 1.0 - self.p;
+-                let scale = q / (1.0 - q);
++                let scale = self.p / (1.0 - self.p);
+                 let gamma = rand_distr::Gamma::new(self.r, scale).unwrap();
+                 let pois_rate = rng.sample(gamma);
+                 Poisson::new_unchecked(pois_rate).draw(&mut rng)
+             }
+ 
+             fn sample<R: Rng>(&self, n: usize, mut rng: &mut R) -> Vec<$kind> {
+-                let q = 1.0 - self.p;
+-                let scale = q / (1.0 - q);
++                let scale = self.p / (1.0 - self.p);
+                 let gamma = rand_distr::Gamma::new(self.r, scale).unwrap();
+                 (0..n)
+                     .map(|_| {
+@@ -276,9 +272,8 @@ macro_rules! impl_traits {
+         impl DiscreteDistr<$kind> for NegBinomial {}
+ 
+         impl Support<$kind> for NegBinomial {
+-            fn supports(&self, _x: &$kind) -> bool {
+-                // support is [0, Inf), so any unsigned int is OK
+-                true
++            fn supports(&self, x: &$kind) -> bool {
++                *x > 1
+             }
+         }
+ 

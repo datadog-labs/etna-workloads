@@ -105,7 +105,7 @@ class T:
 
     def reset(self):
         git(self.tree, "checkout", "-q", "--force", self.meta["tag"])
-        git(self.tree, "clean", "-qfd", "-e", "Cargo.lock")
+        git(self.tree, "clean", "-qfdx", "-e", "Cargo.lock")  # -x: tests can leave huge ignored files (nomt's test DBs)
         shutil.copy(self.st / "Cargo.lock", self.pkg / "Cargo.lock")
 
 
